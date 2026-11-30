@@ -9,21 +9,20 @@ for dependency in dependencies:
     else:
         print(f"Python dependency {dependency} FOUND.")
 
-import discord, discord.ext.commands, time, os, shutil, json, mimetypes, magic, base64, random, wave, asyncio, aiofiles, zipfile, datetime, openai, pathlib
+import discord, discord.ext.commands, time, os, json, mimetypes, magic, base64, random, wave, asyncio, aiofiles, datetime, pathlib
 
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 
-from PIL import Image
 from openai import AsyncOpenAI
 from google import genai
 from discord import app_commands
 from discord.ext import commands, tasks
 from google.genai import types
-from google.genai import errors
-from typing import Literal
+from google.genai.types import HttpOptions, HttpRetryOptions
+from typing import Literal, Any
 from dotenv import load_dotenv
 from io import BytesIO
 from aiocsv import AsyncWriter
@@ -34,15 +33,16 @@ COMMAND_USAGE = 7 # Daily application command usage
 OWNER_DISCORD_USER_ID = 987765832895594527 # Put your Discord ID here, if you're the owner of the bot
 
 """Getting Important File Paths"""
-ROOTDIR = pathlib.Path(__file__).resolve().parent.parent
-load_dotenv(dotenv_path=str(f"{ROOTDIR}/PythonScripts/.env"))
-LOGCOMMANDFILEPATH = str(f"{ROOTDIR}/Files/Logs/EventLogs.txt")
-CONFIGFILEPATH = str(f"{ROOTDIR}/Files/Configuration/SamsonConfiguration.json")
-GPTANDGEMINILOGUSERMESSAGEFILEPATH = str(f"{ROOTDIR}/Files/Logs/GPTandGeminiResponses.txt")
-LLMUSAGELOGDIR = str(f"{ROOTDIR}/Files/LLM Usages/")
+ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
+load_dotenv(dotenv_path=str(f"{ROOT_DIR}/PythonScripts/.env"))
+APPLICATION_COMMAND_LOG = str(f"{ROOT_DIR}/Files/Logs/DiscordApplicationCommand.md")
+LLM_RESPONSE_LOG = str(f"{ROOT_DIR}/Files/Logs/LLMResponses.md")
+SCHEDULED_TASK_LOG = str(f"{ROOT_DIR}/Files/Logs/ScheduledTasks.md")
+CONFIG_FILE_PATH = str(f"{ROOT_DIR}/Files/Configuration/SamsonConfiguration.json")
+LLM_USAGE_LOG_DIR = str(f"{ROOT_DIR}/Files/LLM Usages/")
 
 """API Tokens"""
-DISCORDAPI = os.environ.get("SAMSONDISCORDAPI")
+DISCORD_API = os.environ.get("SAMSON_DISCORD_API")
 
 """Setting Up Important Variables for the OpenAI and Gemini LLM pipeline to function properly"""
 INSTRUCTION_LISTS = {"Medieval": "You are a medieval warrior name Samson! Please ALWAYS response to the user prompt in medieval style!",
@@ -73,196 +73,158 @@ INSTRUCTION_LISTS = {"Medieval": "You are a medieval warrior name Samson! Please
 # https://ai.google.dev/gemini-api/docs/pricing
 
 
-LLMMODELINFORMATION = {
+LLM_MODEL_INFORMATION = {
+                        "gpt-6.2-astra":{
+                            "Maximum Input Tokens": 922000,
+                            "Cost": {"Input Token": [8, 16], "Output Token": [40, 60], "Cached Read": [0.4, 0.8], "30m Cached Writes": [10, 20], "12h Cached Writes": [20, 40]},
+                            "Reasoning": ["low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
+                        "gpt-6.2-sol":{
+                            "Maximum Input Tokens": 922000,
+                            "Cost": {"Input Token": [2, 4], "Output Token": [10, 15], "Cached Read": [0.1, 0.2], "30m Cached Writes": [2.5, 5], "12h Cached Writes": [5, 10]},
+                            "Reasoning": ["low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
+                        "gpt-6-astra":{
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [10, 20], "Output Token": [50, 75], "Cached Read": [1, 2], "30m Cached Writes": [12.5, 25], "12h Cached Writes": [25, 50]},
+                            "Reasoning": ["low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
+                        "gpt-6.1-sol":{
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [2, 4], "Output Token": [10, 15], "Cached Read": [0.1, 0.2], "30m Cached Writes": [2.5, 5], "12h Cached Writes": [5, 10]},
+                            "Reasoning": ["low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
+                        "gpt-6.1-terra":{
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [1, 2], "Output Token": [5, 7.5], "Cached Read": [0.05, 0.1], "30m Cached Writes": [1.25, 2.5], "12h Cached Writes": [2.5, 5]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
+                        "gpt-6-luna":{
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [0.1, 0.2], "Output Token": [0.5, 0.75], "Cached Read": [0.01, 0.02], "30m Cached Writes": [0.125, 0.250], "12h Cached Writes": [0.25, 0.5]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh", "max"],
+                            "TPM": 2000000
+                        },
+                        "gpt-6-sol":{
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [2, 4], "Output Token": [10, 15], "Cached Read": [0.2, 0.4], "30m Cached Writes": [2.5, 5], "12h Cached Writes": [5, 10]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
                         "gpt-5.6-sol":{
-                                "Maximum Input Tokens": 1050000,
-                                "Cost": {"Input Token": [5, 10], "Output Token": [30, 45], "Cached Read": [0.5, 1], "Cached Writes": [6.25, 12.5]},
-                                "TPM": 500000
-                            },
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [4, 8], "Output Token": [20, 30], "Cached Read": [0.4, 0.8], "30m Cached Writes": [5, 10], "12h Cached Writes": [10, 20]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
                         "gpt-5.6-terra":{
-                                "Maximum Input Tokens": 1050000,
-                                "Cost": {"Input Token": [2, 4], "Output Token": [12, 18], "Cached Read": [0.2, 0.4], "Cached Writes": [2.5, 5]},
-                                "TPM": 500000
-                            },
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [2, 4], "Output Token": [12, 18], "Cached Read": [0.2, 0.4], "30m Cached Writes": [2.5, 5], "12h Cached Writes": [5, 10]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh", "max"],
+                            "TPM": 1000000
+                        },
                         "gpt-5.6-luna":{
-                                "Maximum Input Tokens": 1050000,
-                                "Cost": {"Input Token": [0.2, 0.4], "Output Token": [1.2, 1.8], "Cached Read": [0.02, 0.04], "Cached Writes": [0.25, 0.5]},
-                                "TPM": 200000
-                            },
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [0.2, 0.4], "Output Token": [1.2, 1.8], "Cached Read": [0.02, 0.04], "30m Cached Writes": [0.25, 0.5], "12h Cached Writes": [0.5, 1]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh", "max"],
+                            "TPM": 2000000
+                        },
                         "gpt-5.5":{
-                                "Maximum Input Tokens": 1050000,
-                                "Cost": {"Input Token": [5, 10], "Output Token": [30, 45], "Cached Read": [0.5, 1], "Cached Writes": [0, 0]},
-                                "TPM": 500000
-                            },
-                        "gpt-5.4":
-                            {
-                                "Maximum Input Tokens": 1050000,
-                                "Cost": {"Input Token": [2.5, 5], "Output Token": [15, 22.5], "Cached Read": [0.25, 0.5], "Cached Writes": [0, 0]},
-                                "TPM": 500000
-                            },
-                        "gpt-5.4-mini":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [0.75, 0.75], "Output Token": [4.5, 4.5], "Cached Read": [0.075, 0.075], "Cached Writes": [0, 0]},
-                                "TPM": 200000
-                            },
-                        "gpt-5.4-nano":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [0.20, 0.20], "Output Token": [1.25, 1.25], "Cached Read": [0.02, 0.02], "Cached Writes": [0, 0]},
-                                "TPM": 200000
-                            },
-                        "gpt-5.2":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [1.75, 1.75], "Output Token": [14, 14], "Cached Read": [0.175, 0.175], "Cached Writes": [0, 0]},
-                                "TPM": 500000
-                            },
-                        "gpt-5.1":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [1.25, 1.25], "Output Token": [10, 10], "Cached Read": [0.125, 0.125], "Cached Writes": [0, 0]},
-                                "TPM": 500000
-                            },
-                        "gpt-5":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [1.25, 1.25], "Output Token": [10, 10], "Cached Read": [0.125, 0.125], "Cached Writes": [0, 0]},
-                                "TPM": 500000
-                            },
-                        "gpt-5-mini":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [0.25, 0.25], "Output Token": [2, 2], "Cached Read": [0.025, 0.025], "Cached Writes": [0, 0]},
-                                "TPM": 500000
-                            },
-                        "gpt-5-nano":
-                            {
-                                "Maximum Input Tokens": 400000,
-                                "Cost": {"Input Token": [0.05, 0.05], "Output Token": [0.4, 0.4], "Cached Read": [0.005, 0.005], "Cached Writes": [0, 0]},
-                                "TPM": 200000
-                            },
-                        "gpt-4.1":
-                            {
-                                "Maximum Input Tokens": 1047576,
-                                "Cost": {"Input Token": [2, 2], "Output Token": [8, 8], "Cached Read": [0.5, 0.5], "Cached Writes": [0, 0]},
-                                "TPM": 30000
-                            },
-                        "gpt-4.1-mini":
-                            {
-                                "Maximum Input Tokens": 1047576,
-                                "Cost": {"Input Token": [0.4, 0.4], "Output Token": [1.6, 1.6], "Cached Read": [0.1, 0.1], "Cached Writes": [0, 0]},
-                                "TPM": 200000
-                            },
-                        "gpt-4.1-nano":
-                            {
-                                "Maximum Input Tokens": 1047576,
-                                "Cost": {"Input Token": [0.1, 0.1], "Output Token": [0.4, 0.4], "Cached Read": [0.025, 0.025], "Cached Writes": [0, 0]},
-                                "TPM": 250000
-                            },
-                        "gpt-4o":
-                            {
-                                "Maximum Input Tokens": 128000,
-                                "Cost": {"Input Token": [2.5, 2.5], "Output Token": [10, 10], "Cached Read": [1.25, 1.25], "Cached Writes": [0, 0]},
-                                "TPM": 250000
-                            },
-                        "gpt-4o-mini":
-                            {
-                                "Maximum Input Tokens": 128000,
-                                "Cost": {"Input Token": [0.15, 0.15], "Output Token": [0.6, 0.6], "Cached Read": [0.075, 0.075], "Cached Writes": [0, 0]},
-                                "TPM": 200000
-                            },
-                        "gpt-audio":
-                            {
-                                "Maximum Input Tokens": 128000,
-                                "Cost": {"Input Token": [2.5, 32], "Output Token": [10, 64], "Cached Read": [0, 0], "Cached Writes": [0, 0]},
-                                "TPM": 250000
-                            },
-                        "gpt-audio-1.5":
-                            {
-                                "Maximum Input Tokens": 128000,
-                                "Cost": {"Input Token": [2.5, 32], "Output Token": [10, 64], "Cached Read": [0, 0], "Cached Writes": [0, 0]},
-                                "TPM": 250000
-                            },
-                        "gpt-audio-mini":
-                            {
-                                "Maximum Input Tokens": 128000,
-                                "Cost": {"Input Token": [0.6, 0.6], "Output Token": [2.4, 2.4], "Cached Read": [0, 0], "Cached Writes": [0, 0]},
-                                "TPM": 250000
-                            },
-                        "gemini-3.8-flash":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [0.75, 0.75], "Output Token": [3.75, 3.75], "Cached Read": [0.075, 0.075], "Cached Writes": [0.5, 0.5]},
-                                "TPM": 2000000
-                            },
-                        "gemini-3.7-flash":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [0.75, 0.75], "Output Token": [3.75, 3.75], "Cached Read": [0.075, 0.075], "Cached Writes": [0.5, 0.5]},
-                                "TPM": 2000000
-                            },
-                        "gemini-3.6-flash":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [0.75, 0.75], "Output Token": [3.75, 3.75], "Cached Read": [0.075, 0.075], "Cached Writes": [0.5, 0.5]},
-                                "TPM": 2000000
-                            },
-                        "gemini-3.5-flash":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [1.5, 1.5], "Output Token": [9.5, 9.5], "Cached Read": [0.15, 0.15], "Cached Writes": [0, 0]},
-                                "TPM": 2000000
-                            },
-                        "gemini-3.5-flash-lite":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [0.3, 0.3], "Output Token": [2.5, 2.5], "Cached Read": [0.03, 0.03], "Cached Writes": [0, 0]},
-                                "TPM": 4000000
-                            },
-                        "gemini-3.1-pro-preview":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [2, 4], "Output Token": [12, 18], "Cached Read": [0.20, 0.40], "Cached Writes": [0, 0]},
-                                "TPM": 2000000
-                            },
-                        "gemini-2.5-pro":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [1.25, 2.5], "Output Token": [10, 15], "Cached Read": [0.125, 0.25], "Cached Writes": [0, 0]},
-                                "TPM": 2000000
-                            },
-                        "gemini-2.5-flash":
-                            {
-                                "Maximum Input Tokens": 1048576,
-                                "Cost": {"Input Token": [0.3, 0.3], "Output Token": [2.5, 2.5], "Cached Read": [0.03, 0.03], "Cached Writes": [0, 0]},
-                                "TPM": 4000000
-                            },
-                        "gemini-2.5-flash-preview-tts":
-                            {
-                                "Maximum Input Tokens": 8192,
-                                "Cost": {"Input Token": [0.5, 0.5], "Output Token": [10, 10], "Cached Read": [0, 0], "Cached Writes": [0, 0]},
-                                "TPM": 10000
-                            },
-                        "gemini-2.5-pro-preview-tts":
-                            {
-                                "Maximum Input Tokens": 8192,
-                                "Cost": {"Input Token": [1.00, 1.00], "Output Token": [20, 20], "Cached Read": [0, 0], "Cached Writes": [0, 0]},
-                                "TPM": 10000
-                            },
-                       }
-
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [5, 10], "Output Token": [30, 45], "Cached Read": [0.5, 1], "30m Cached Writes": [0, 0], "12h Cached Writes": [0, 0]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh"],
+                            "TPM": 1000000
+                        },
+                        "gpt-5.4":{
+                            "Maximum Input Tokens": 1050000,
+                            "Cost": {"Input Token": [2.5, 5], "Output Token": [15, 22.5], "Cached Read": [0.25, 0.5], "30m Cached Writes": [0, 0], "12h Cached Writes": [0, 0]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh"],
+                            "TPM": 1000000
+                        },
+                        "gpt-5.2":{
+                            "Maximum Input Tokens": 400000,
+                            "Cost": {"Input Token": [1.75, 1.75], "Output Token": [14, 14], "Cached Read": [0.175, 0.175], "30m Cached Writes": [0, 0], "12h Cached Writes": [0, 0]},
+                            "Reasoning": ["none", "low", "medium", "high", "xhigh"],
+                            "TPM": 1000000
+                        },
+                        "gpt-audio-1.5":{
+                            "Maximum Input Tokens": 128000,
+                            "Cost": {"Audio": [32, 64], "Text": [2.5, 10], "Cached Read": [0, 0], "Cached Writes": [0, 0]},
+                            "TPM": 200000
+                        },
+                        "gpt-transcribe":{
+                            "Maximum Input Tokens": 128000,
+                            "Cost": {"Audio Duration": 0.0045},
+                            "TPM": 2000000
+                        },
+                        "gemini-4-argon":{
+                            "Maximum Input Tokens": 1048576,
+                            "Cost": {"Input Token": [2, 2], "Output Token": [10, 10], "Cached Read": [0.1, 0.1]},
+                            "Reasoning": ["low", "medium", "high"],
+                            "TPM": 2000000
+                        },
+                        "gemini-4-hydrogen":{
+                            "Maximum Input Tokens": 1048576,
+                            "Cost": {"Input Token": [1.5, 1.5], "Output Token": [7.5, 7.5], "Cached Read": [0.075, 0.075]},
+                            "Reasoning": ["low", "medium", "high", "xhigh"],
+                            "TPM": 2000000
+                        },
+                        "gemini-4-neo":{
+                            "Maximum Input Tokens": 1048576,
+                            "Cost": {"Input Token": [3, 3], "Output Token": [15, 15], "Cached Read": [0.15, 0.15]},
+                            "Reasoning": ["low", "medium", "high", "xhigh"],
+                            "TPM": 2000000
+                        },
+                        "gemini-4-carbon":{
+                            "Maximum Input Tokens": 1048576,
+                            "Cost": {"Input Token": [2, 2], "Output Token": [10, 10], "Cached Read": [0.10, 0.10]},
+                            "Reasoning": ["low", "medium", "high"],
+                            "TPM": 2000000
+                        },
+                        "gemini-3.8-flash":{
+                            "Maximum Input Tokens": 1048576,
+                            "Cost": {"Input Token": [0.75, 0.75], "Output Token": [7.5, 7.5], "Cached Read": [0.075, 0.075]},
+                            "Reasoning": ["low", "medium", "high"],
+                            "TPM": 2000000
+                        },
+                        "gemini-3.6-flash":{
+                            "Maximum Input Tokens": 1048576,
+                            "Cost": {"Input Token": [0.75, 0.75], "Output Token": [7.5, 7.5], "Cached Read": [0.075, 0.075]},
+                            "Reasoning": ["minimal", "low", "medium", "high"],
+                            "TPM": 2000000
+                        },
+                       "gemini-3.8-flash-tts":{
+                            "Maximum Input Tokens": 8192,
+                            "Cost": {"Input Token": [0.5, 0.5], "Output Token": [9, 9], "Cached Read": [0, 0]},
+                            "TPM": 10000
+                       },
+                      "gemini-3.5-transcribe":{
+                            "Cost": {"Input Token": [2, 2], "Output Token": [12, 12], "Cached Read": [0, 0]},
+                            "TPM": 100000
+                       },
+                    }
+DEFAULT_GPT_MODEL = "gpt-5.6-luna"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_LLM_PROVIDER = "Google Gemini"
+WEEKLY_LLM_USAGE_LIMIT = 5 # Limit to $5 per member weekly for using any LLM API, you can adjust according to your budget
+OVERALL_LLM_USAGE_LIMIT = 20 # Limit to $20 per month for all of Samson LLM API usage, you can adjust according to your budget
 
 """Initializing Openai and Google Gemini and setting up Discord Intents for Samson"""
-GPTclient = AsyncOpenAI(api_key=os.environ.get("SAMSONGPTAPI"))
-GEMINIclient = genai.Client(api_key=os.environ.get("SAMSONGEMINIAPI"))
+OPENAI_LLM = AsyncOpenAI(api_key=os.environ.get("SAMSON_OPENAI_API"), timeout=300, max_retries=0)
+GEMINI_LLM = genai.Client(api_key=os.environ.get("SAMSON_GEMINI_API"), http_options=HttpOptions(timeout=300000, api_version='v1beta', retry_options=HttpRetryOptions(attempts=0)))
 intents = discord.Intents.all()
 Samson = commands.Bot(command_prefix='/', intents=intents)
 
 """Initializing asyncio locks for Thread-Safe File I/O to prevent race conditions"""
 ConfigLock = asyncio.Lock()
 GPTandGeminiLock = asyncio.Lock()
-LogLock = asyncio.Lock()
+TaskLogLock = asyncio.Lock()
+AppCommandLogLock = asyncio.Lock()
 YearlyCSVLock = asyncio.Lock()
 MonthlyCSVLock = asyncio.Lock()
 
@@ -271,14 +233,14 @@ ct = time.ctime(time.time()).split()
 previousMonth = ct[1]
 previousDate = ct[2]
 previousYear = ct[4]
-if not os.path.exists(f"{LLMUSAGELOGDIR}{previousYear}"):
-    os.mkdir(f"{LLMUSAGELOGDIR}{previousYear}")
-if not os.path.exists(f"{LLMUSAGELOGDIR}{previousYear}/{previousMonth}"):
-    os.mkdir(f"{LLMUSAGELOGDIR}{previousYear}/{previousMonth}")
+if not os.path.exists(f"{LLM_USAGE_LOG_DIR}{previousYear}"):
+    os.mkdir(f"{LLM_USAGE_LOG_DIR}{previousYear}")
+if not os.path.exists(f"{LLM_USAGE_LOG_DIR}{previousYear}/{previousMonth}"):
+    os.mkdir(f"{LLM_USAGE_LOG_DIR}{previousYear}/{previousMonth}")
 
 
 """Loading Configuration File"""
-with open(CONFIGFILEPATH, "r") as readFile:
+with open(CONFIG_FILE_PATH, "r") as readFile:
     SamsonConfig = json.load(readFile)
 print(f"Samson configuration file successfully loaded!")
 
@@ -298,57 +260,126 @@ async def on_ready():
     print(f"Commands are updated and ready to use!")
 
     async with ConfigLock:
+        if not SamsonConfig.get(str(Samson.application_id), ""):
+            SamsonConfig[str(Samson.application_id)] = {"Current LLM Usage": 0}
+
+        NewUserAddedLogMessage = ''
+        PreviousUserRemovedLogMessage = ''
+        # Checking if member no longer in any mutual servers with Samson
+        currentExistingMemberIDStillHaveMutualServer = {}
+        for memberID in SamsonConfig.keys():
+            if memberID not in [str(Samson.application_id), str(OWNER_DISCORD_USER_ID)]: # Excluding the bot ID and it owner ID
+                currentExistingMemberIDStillHaveMutualServer[memberID] = False
+
         for guild in Samson.guilds:
             for member in guild.members:
+                currentExistingMemberIDStillHaveMutualServer[str(member.id)] = True
                 if not SamsonConfig.get(str(member.id), ""):
-                    SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": [], "Latest Conversation ID": ""}
-                    print(f"Adding user: {member.name} - ID: {member.id} from server: {guild.name} - ID: {guild.id} to Samson Configuration File")
-                    await TaskLogging(f"Adding user {member.name} - ID: {member.id} to Samson Configuration File", "Success")
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
-                await file.write(json.dumps(SamsonConfig, indent=4))
+                    SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": [], "OpenAI Model": DEFAULT_GPT_MODEL, "OpenAI Reasoning Effort": "medium", "Gemini Model": DEFAULT_GEMINI_MODEL, "Gemini Reasoning Effort": "medium", "Latest OpenAI Conversation ID": {"Medieval": "", "Futuristic": "", "Romantic": "", "Modern Day": "", "Military": "", "Horror": "", "Fitness Coach": "", "Viking": "", "Samurai": "", "Comedian": "", "Pirate": "", "Magician": "", "Caveman": ""}, "Latest Gemini Conversation ID": {"Medieval": "", "Futuristic": "", "Romantic": "", "Modern Day": "", "Military": "", "Horror": "", "Fitness Coach": "", "Viking": "", "Samurai": "", "Comedian": "", "Pirate": "", "Magician": "", "Caveman": ""}, "Preferred LLM Provider": DEFAULT_LLM_PROVIDER, "Current LLM Usage": 0}
+                    print(f"Adding user ID: {member.id} to Samson Configuration File!")
+                    NewUserAddedLogMessage += f"- New User `{member.name}` **(ID {member.id})** From Mutual Server `{guild.name}` **(ID {guild.id})** was `ADDED` to Samson Configuration File!\n"
+
+        for memberID, stillMutual in currentExistingMemberIDStillHaveMutualServer.items():
+            if not stillMutual:
+                SamsonConfig.pop(str(memberID), None)
+                print(f"Removing user ID: {memberID} from Samson Configuration File!")
+                PreviousUserRemovedLogMessage += f"- Samson No Longer Shared Any Mutual Server With User ID `{memberID}` - User is now removed from Samson Configuration File!\n"
+
+        async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+            await file.write(json.dumps(SamsonConfig, indent=4))
+
+        if NewUserAddedLogMessage or  PreviousUserRemovedLogMessage:
+            logMessage = f"# {time.ctime(time.time())}\n\n---\n\n"
+            if NewUserAddedLogMessage:
+                logMessage += f"## New Users Added To Samson Configuration File\n{NewUserAddedLogMessage}"
+            if PreviousUserRemovedLogMessage:
+                logMessage += f"## Previous Users Removed From Samson Configuration File\n{PreviousUserRemovedLogMessage}"
+            logMessage += "\n---\n\n"
+            await TaskLogging(logMessage)
 
     update_user_command_limit_and_llm_usage.start()
 
 
-def isDMChannel(channel: int) -> bool:
+async def calculateUsageCost(model: str, LLMResponse: Any) -> float:
     """
-    Description: Checking if the channel from which the application is called is a public server or a DM with Samson
-    :param channel: Channel ID
-    :return: True, if the channel is a DM, else False
-    """
-    if str(channel).startswith("Direct Message"):
-        return True
-    else:
-        return False
-
-
-def calculateUsageCost(model: str, InputTokens: list, totalOutputTokens: int, task: Literal["Audio-Prompt-Text-Output", "Text-Prompt-Audio-Output", "General Chat"]) -> float:
-    """
-    Description: Calculate the usage cost of the LLM model based on the total input tokens and output tokens.
+    Description: Calculate the usage cost of the LLM model based on the model response. If successful, the usage data is updated.
     :param model: LLM Model
-    :param InputTokens: The list of total input tokens [raw, cached read, cached write] of a prompt
-    :param totalOutputTokens: The total output tokens of a prompt
-    :param task: Audio or General Chat
+    :param LLMResponse: The LLM response Object
     :return: The final calculated usage cost
     """
-    totalInputTokens = sum(InputTokens)
-    if "gemini" in model:
-        tierThresh = 200000
+    if model.startswith("gpt"):
+        if model == "gpt-audio-1.5":
+            totalInputTextTokens = LLMResponse.usage.prompt_tokens_details.text_tokens
+            totalInputAudioTokens = LLMResponse.usage.prompt_tokens_details.audio_tokens
+            totalOutputTextTokens = LLMResponse.usage.completion_tokens_details.text_tokens
+            totalOutputAudioTokens = LLMResponse.usage.completion_tokens_details.audio_tokens
+            totalInputTextTokensCost = (totalInputTextTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Text"][0]
+            totalInputAudioTokensCost = (totalInputAudioTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Audio"][0]
+            totalOutputTextTokensCost = (totalOutputTextTokens/ 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Text"][1]
+            totalOutputAudioTokensCost = (totalOutputAudioTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Audio"][1]
+            totalCost = totalInputTextTokensCost + totalInputAudioTokensCost + totalOutputTextTokensCost + totalOutputAudioTokensCost
+            totalCost = round(totalCost, 5)
+            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMMonthlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", LLMResponse.usage.prompt_tokens, LLMResponse.usage.completion_tokens, model, totalCost], MonthlyCSVLock)
+            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMYearlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", LLMResponse.usage.prompt_tokens, LLMResponse.usage.completion_tokens, model, totalCost], YearlyCSVLock)
+            return totalCost
+        else:
+            if getattr(LLMResponse, "usage", None):
+                if getattr(LLMResponse.usage, "type", None): # Audio Transcribe Response
+                    if LLMResponse.usage.type == 'duration':
+                        if getattr(LLMResponse.usage, "seconds", None):
+                            totalCost = (LLMResponse.usage.seconds / 60) * 0.0045 # OpenAI charges based on the audio duration at 0.0045/minute
+                            totalCost = round(totalCost, 5)
+                            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMMonthlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", 0, 0, model, totalCost], MonthlyCSVLock)
+                            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMYearlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", 0, 0, model, totalCost], YearlyCSVLock)
+                            return totalCost
+                        else:
+                            print(f"LLM Model {model} response usage type is duration but no seconds value was provided! Can't update LLM Usage data!")
+                            return 0.0
+                    else:
+                        print(f"Can't determine LLM Model {model} response usage type! Can't update LLM Usage data!")
+                        return 0.0
+                else:
+                    totalInputTokens = LLMResponse.usage.input_tokens
+                    totalOutputTokens = LLMResponse.usage.output_tokens
+                    inputTokenCostIndex = 1 if totalInputTokens > 272000 else 0
+                    outputTokenCostIndex = 1 if totalOutputTokens > 272000 else 0
+                    totalCachedReadTokens = LLMResponse.usage.input_tokens_details.cached_tokens
+                    total30mCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.get("ttl_30m_tokens", 0)
+                    total12hCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.get("ttl_12h_tokens", 0)
+                    totalRawInputTokens = totalInputTokens - (totalCachedReadTokens + total30mCachedWriteTokens + total12hCachedWriteTokens)
+                    totalRawInputTokenCost = (totalRawInputTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Input Token"][inputTokenCostIndex]
+                    totalCachedReadTokenCost = (totalCachedReadTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Cached Read"][inputTokenCostIndex]
+                    total30mCachedWriteTokenCost = (total30mCachedWriteTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["30m Cached Writes"][inputTokenCostIndex]
+                    total12hCachedWriteTokenCost = (total12hCachedWriteTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["12h Cached Writes"][inputTokenCostIndex]
+                    totalOutputTokenCost = (totalOutputTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Output Token"][outputTokenCostIndex]
+                    totalCost = totalRawInputTokenCost + totalCachedReadTokenCost + total30mCachedWriteTokenCost + total12hCachedWriteTokenCost + totalOutputTokenCost
+                    totalCost = round(totalCost, 5)
+                    await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMMonthlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", totalInputTokens, totalOutputTokens, model, totalCost], MonthlyCSVLock)
+                    await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMYearlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", totalInputTokens, totalOutputTokens, model, totalCost], YearlyCSVLock)
+                    return totalCost
+            else:
+                print(f"LLM Model {model} response has no usage attribute! Can't update LLM Usage data!")
+                return 0.0
     else:
-        tierThresh = 272000
-
-    if "Audio" not in task:
-        inputTokenCostIndex = 1 if totalInputTokens > tierThresh else 0
-        outputTokenCostIndex = 1 if totalOutputTokens > tierThresh else 0
-    else:
-        inputTokenCostIndex = 1 if task == "Audio-Prompt-Text-Output" else 0
-        outputTokenCostIndex = 0 if task == "Audio-Prompt-Text-Output" else 1
-    totalRawInputCost = (InputTokens[0] / 1000000) * LLMMODELINFORMATION[model]["Cost"]["Input Token"][inputTokenCostIndex]
-    totalCachedReadCost = (InputTokens[1] / 1000000) * LLMMODELINFORMATION[model]["Cost"]["Cached Read"][inputTokenCostIndex]
-    totalCachedWriteCost = (InputTokens[2] / 1000000) * LLMMODELINFORMATION[model]["Cost"]["Cached Writes"][inputTokenCostIndex]
-    totalOutputTokenCost = (totalOutputTokens / 1000000) * LLMMODELINFORMATION[model]["Cost"]["Output Token"][outputTokenCostIndex]
-    totalCost = totalRawInputCost + totalCachedReadCost + totalCachedWriteCost + totalOutputTokenCost
-    return round(totalCost, 5)
+        if getattr(LLMResponse, "usage", None):
+            totalInputTokens = LLMResponse.usage.total_input_tokens
+            totalOutputTokens = LLMResponse.usage.total_output_tokens
+            if getattr(LLMResponse.usage, "total_cached_tokens", None):
+                totalCachedReadTokens = LLMResponse.usage.total_cached_tokens
+            else:
+                totalCachedReadTokens = 0
+            totalRawInputTokens = totalInputTokens - totalCachedReadTokens
+            totalRawInputTokenCost = (totalRawInputTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Input Token"][0]
+            totalCachedReadTokenCost = (totalCachedReadTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Cached Read"][0]
+            totalOutputTokenCost = (totalOutputTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Output Token"][0]
+            totalCost = totalRawInputTokenCost + totalCachedReadTokenCost + totalOutputTokenCost
+            totalCost = round(totalCost, 5)
+            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMMonthlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", totalInputTokens, totalOutputTokens, model, totalCost], MonthlyCSVLock)
+            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMYearlyUsage.csv", "a", [f"{time.ctime(time.time()).split()[1]} {time.ctime(time.time()).split()[2]}", totalInputTokens, totalOutputTokens, model, totalCost], YearlyCSVLock)
+            return totalCost
+        else:
+            print(f"LLM Model {model} response has no usage attribute! Can't update LLM Usage data!")
+            return 0.0
 
 
 def plotBarCharts(datasets: list[dict], xLabels: list[str], suptitle: str, savePath: str) -> None:
@@ -458,41 +489,129 @@ async def writingLLMUsageCsv(csvPath: str, mode: Literal['w', 'a'], data: list, 
             await csvWriter.writerow(data)
 
 
-async def ApplicationCommandLogging(userName: str, command: str) -> None:
+async def TaskLogging(logData: str) -> None:
     """
-    Description: Logging all Samson application commands being called by a server's member
-    :param userName: Member Discord username
-    :param command: The command being called
+    Description: Logging all Samson cron tasks
+    :param logData: The data to log
     :return: None
     """
-    async with LogLock:
-        async with aiofiles.open(LOGCOMMANDFILEPATH, 'a') as logFile:
-            await logFile.write(f"{time.ctime(time.time())}")
-            await logFile.write(f"\n{userName} used command {command}\n\n")
+    async with TaskLogLock:
+        async with aiofiles.open(SCHEDULED_TASK_LOG, 'a') as logFile:
+            await logFile.write(logData)
 
 
-async def TaskLogging(task: str, status: str) -> None:
+async def DiscordApplicationCommandLog(ctx, appCommand: str, commandStatus: str) -> None:
     """
-    Description: Logging all Samson cron tasks (resetting member daily usage limit and LLM usage reports)
-    :param task: Cron task name
-    :param status: Status of the cron task
+    Description: Logging all Samson Discord Application Command Invocation
+    :param ctx: The context to log
+    :param appCommand: The app command to log
+    :param commandStatus: The status of the command
     :return: None
     """
-    async with LogLock:
-        async with aiofiles.open(LOGCOMMANDFILEPATH, 'a') as logFile:
-            await logFile.write(f"{time.ctime(time.time())}")
-            await logFile.write(f"\nTask Performs: {task}\nStatus {status}\n\n")
+    async with AppCommandLogLock:
+        async with aiofiles.open(APPLICATION_COMMAND_LOG, 'a') as logFile:
+            await logFile.write(
+                  f"# {time.ctime(time.time())}\n\n---\n\n"
+                  f"- **Application Command:** `{appCommand}`\n"
+                  f"- **Discord User:** `{ctx.user.name}`\n"
+                  f"- **Discord User ID:** `{ctx.user.id}`\n"
+                  f"- **Server:** `{ctx.guild.name if ctx.guild else 'Private DM'}`\n"
+                  f"- **Server ID:** `{ctx.guild.id if ctx.guild else 'NONE'}`\n"
+                  f"- **Server Channel:** `{ctx.channel.name if not str(ctx.channel).startswith("Direct Message") else 'Private DM Channel'}`\n"
+                  f"- **Server Channel ID:** `{ctx.channel.id if not str(ctx.channel).startswith("Direct Message") else 'None'}`\n"
+                  f"- **Command Status:** `{commandStatus}`\n\n---\n\n"
+            )
 
-
-async def LoggingGPTandGeminiOutputs(data: str) -> None:
+async def LogLLMResponses(ctx, model: str, usage: Any, totalCost: float, userPrompt: str, llmResponse: str, channelType: Literal["Private DM", "Public Discord Server"], fileAttachment: str="") -> None:
     """
     Description: Logging all OpenAI and Gemini REST API responses
-    :param data: The API response from OpenAI or Gemini
+    :param ctx: Discord Context
+    :param model: Model name
+    :param usage: The LLM output usage data
+    :param totalCost: Total response cost
+    :param userPrompt: User prompt
+    :param llmResponse: LLM response
+    :param channelType: Type of channel
+    :param fileAttachment: Did the user include an attachment file with the prompt?
     :return: None
     """
+    if channelType == "Private DM":
+        userName = ctx.author.name
+        userID = ctx.author.id
+    else:
+        userName = ctx.user.name
+        userID = ctx.user.id
+    logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                  f"## Interaction Metadata\n\n"
+                  f"| Property | Value |\n"
+                  f"|:---|:---|\n"
+                  f"| **Discord User** | `{userName}` |\n"
+                  f"| **Discord User ID** | `{userID}` |\n"
+                  f"| **Channel Type** | `{channelType}` |\n")
+    if channelType == "Public Discord Server":
+        logMessage += ( f"| **Server Name** | `{ctx.guild.name}` |\n"
+                        f"| **Server ID** | `{ctx.guild.id}` |\n")
+    logMessage += f"| **LLM Model ID** | `{model}` |\n"
+
+    if usage:
+        if model.startswith("gpt"):
+            if model not in ["gpt-audio-1.5", "gpt-transcribe"]:
+                # https://developers.openai.com/api/reference/python/resources/responses
+                logMessage += f"| **Total Input Tokens** | `{usage.input_tokens:,}` |\n"
+                if getattr(usage, "input_tokens_details", None):
+                    inputTokensDetails = usage.input_tokens_details
+                    if getattr(inputTokensDetails, "cached_tokens", None):
+                        logMessage += f"| **Total Cached Read Tokens** | `{inputTokensDetails.cached_tokens:,}` |\n"
+                    if getattr(inputTokensDetails, "cache_write_tokens_details", None):
+                        logMessage += (f"| **Total Cached 30m Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.get("ttl_30m_tokens", 0):,}` |\n"
+                                       f"| **Total Cached 12h Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.get("ttl_12h_tokens", 0):,}` |\n")
+                logMessage += f"| **Total Output Tokens** | `{usage.output_tokens:,}` |\n"
+                if getattr(usage, "output_tokens_details", None):
+                    outputTokensDetails = usage.output_tokens_details
+                    if getattr(outputTokensDetails, "reasoning_tokens", None):
+                        logMessage += f"| **Total Reasoning Tokens** | `{outputTokensDetails.reasoning_tokens:,}` |\n"
+                logMessage += f"| **Total Tokens** | `{usage.total_tokens:,}` |\n"
+            else:
+                # https://developers.openai.com/api/reference/python/resources/chat/subresources/completions/methods/create
+                if model == "gpt-audio-1.5":
+                    logMessage += (f"| **Total Input Text Tokens** | `{usage.prompt_tokens_details.text_tokens:,}` |\n"
+                                   f"| **Total Input Audio Tokens** | `{usage.prompt_tokens_details.audio_tokens:,}` |\n"
+                                   f"| **Total Output Text Tokens** | `{usage.completion_tokens_details.text_tokens:,}` |\n"
+                                   f"| **Total Output Audio Tokens** | `{usage.completion_tokens_details.audio_tokens:,}` |\n"
+                                   f"| **Total Tokens** | `{usage.total_tokens:,}` |\n")
+                else:
+                    logMessage += f"| **Input Audio Duration** | `{usage.seconds:,} seconds` |\n"
+        elif model.startswith("gemini"):
+            # https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/Usage
+            logMessage += f"| **Total Input Tokens** | `{usage.total_input_tokens:,}` |\n"
+            inputTokensByModality = usage.input_tokens_by_modality
+            if inputTokensByModality:
+                for modality in inputTokensByModality:
+                    logMessage += f"| **Total Input {modality.modality} Tokens** | `{modality.tokens:,}` |\n"
+            if getattr(usage, "total_cached_tokens", None):
+                logMessage += f"| **Total Cached Read Tokens** | `{usage.total_cached_tokens:,}` |\n"
+                cachedTokensByModality = usage.cached_tokens_by_modality
+                if cachedTokensByModality:
+                    for modality in cachedTokensByModality:
+                        logMessage += f"| **Total Cached {modality.modality} Tokens** | `{modality.tokens:,}` |\n"
+            logMessage += f"| **Total Output Tokens** | `{usage.total_output_tokens:,}` |\n"
+            outputTokensByModality = usage.output_tokens_by_modality
+            if outputTokensByModality:
+                for modality in inputTokensByModality:
+                    logMessage += f"| **Total Output {modality.modality} Tokens** | `{modality.tokens:,}` |\n"
+            logMessage += f"| **Total Tokens** | `{usage.total_tokens:,}` |\n"
+            if getattr(usage, "total_thought_tokens", None):
+                logMessage += f"| **Total Thought Tokens** | `{usage.total_thought_tokens:,}` |\n"
+
+    logMessage += (f"| **Total Cost** | `${totalCost}` |\n"
+                   f"| **File Attachment** | `{fileAttachment if fileAttachment else 'None'}` |\n\n---\n\n"
+                   f"## User Input\n\n{userPrompt or 'No Text Input!'}\n\n---\n\n"
+                   f"## LLM Response\n\n{llmResponse or 'No Text Response!'}\n\n---\n\n")
+
+
     async with GPTandGeminiLock:
-        async with aiofiles.open(GPTANDGEMINILOGUSERMESSAGEFILEPATH, 'a') as logFile:
-            await logFile.write(data)
+        async with aiofiles.open(LLM_RESPONSE_LOG, 'a') as logFile:
+            await logFile.write(logMessage)
 
 
 async def CheckingUserCurrentCommandUsage(userid: int) -> bool:
@@ -506,347 +625,230 @@ async def CheckingUserCurrentCommandUsage(userid: int) -> bool:
             return True
         if SamsonConfig[str(userid)]["Current command usage limit"] > 0:
             SamsonConfig[str(userid)]["Current command usage limit"] -= 1
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                 await file.write(json.dumps(SamsonConfig, indent=4))
             return True
         return False
 
 
-async def gpt_text_and_picture_inputs_only(userPrompt: str, userName: str, model: str, instructions: str, fileUpload: list=None) -> str:
+async def gpt_text_and_picture_inputs_only(ctx, userPrompt: str, model: str, reasoning: str, instructions: str, fileUpload: list, channelType: Literal["Public Discord Server", "Private DM"]) -> str:
     """
     Description: REST API call to OpenAI model for chat and picture prompt
+    :param ctx: Discord context
     :param userPrompt: User's prompt
-    :param userName: User's Discord username
     :param model: OpenAI model being requested to answer the prompt
+    :param reasoning: The Reasoning effort
     :param instructions: System instructions
     :param fileUpload: None, if no file is being uploaded, else the content/path of the file
+    :param channelType: Channel type
     :return: API response from OpenAI model
     """
-    logMessage = f"{time.ctime(time.time())}"
-    if fileUpload is None:
-        logMessage += f"\n{userName}: {userPrompt}\nUser instructions: {instructions}"
+    fileAttachment = ''
+    if not fileUpload:
         promptInput = userPrompt
     else:
         if fileUpload[1] == "IMAGE":
-            logMessage += f"\n{userName}: {userPrompt}\nUser instructions: {instructions}\nUser attached an image!"
             promptInput = [{"role": "user", "content": [{"type": "input_text", "text": userPrompt}, {"type": "input_image", "image_url": f"data:image/png;base64,{fileUpload[0]}"}]}]
+            fileAttachment = "1 image file"
         else:
-            logMessage += f"\n{userName}: {userPrompt}\nUser instructions: {instructions}\nUser attached a PDF file!"
             promptInput = [{"role": "user", "content": [{"type": "input_text", "text": userPrompt}, {"type": "input_file", "filename": f"{random.randint(0,99999)}.pdf", "file_data": f"data:application/pdf;base64,{fileUpload[0]}"}]}]
-    totalInputToken = (await GPTclient.responses.input_tokens.count(model=model, instructions=instructions,input=promptInput)).input_tokens
-    logMessage += f"\nTotal Input Tokens: {totalInputToken} tokens"
-    if totalInputToken > LLMMODELINFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLMMODELINFORMATION[model]["TPM"]:
-        if totalInputToken > LLMMODELINFORMATION[model]["Maximum Input Tokens"]:
-            logMessage += f"\nTotal input tokens exceeding model {model} input token limit of {LLMMODELINFORMATION[model]["Maximum Input Tokens"]} tokens!\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLMMODELINFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
+            fileAttachment = "1 PDF file"
+    userID = str(ctx.author.id) if channelType == "Private DM" else str(ctx.user.id)
+    lastResponseID = SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] or None
+    totalInputToken = (await OPENAI_LLM.responses.input_tokens.count(model=model, instructions=instructions, input=promptInput, reasoning={"effort": reasoning}, previous_response_id=lastResponseID)).input_tokens
+    if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLM_MODEL_INFORMATION[model]["TPM"]:
+        if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]:
+            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
         else:
-            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLMMODELINFORMATION[model]["TPM"]} TOKENS!"
+            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
     else:
         try:
-            response = await GPTclient.responses.create(
-                model=model,
-                instructions=instructions,
-                input=promptInput,
-                store=False # Tell OpenAI to not store the conversation in their server
-            )
-            reply = response.output_text
-            totalCachedRead = response.usage.input_tokens_details.cached_tokens
-            totalCachedWrite = response.usage.input_tokens_details.cache_write_tokens
-            totalRawInputTokens = response.usage.input_tokens - (totalCachedRead + totalCachedWrite)
-            totalOutputTokenCount = response.usage.output_tokens
-            logMessage += f"\nOpenAI {model}: {reply}\nTotal Output Tokens: {totalOutputTokenCount} tokens\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            cMonth = time.ctime(time.time()).split()[1]
-            cDay = time.ctime(time.time()).split()[2]
-            totalCost = calculateUsageCost(model, [totalRawInputTokens, totalCachedRead, totalCachedWrite], totalOutputTokenCount, "General Chat")
-            await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv", "a", [f"{cMonth} {cDay}", totalInputToken, totalOutputTokenCount, model, totalCost], MonthlyCSVLock)
-            await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv", "a", [f"{cMonth} {cDay}", totalInputToken, totalOutputTokenCount, model, totalCost], YearlyCSVLock)
+            response = await OPENAI_LLM.responses.create(model=model, previous_response_id=lastResponseID, instructions=instructions, input=promptInput,reasoning={"effort": reasoning}, store=True) # Tell OpenAI to store the conversation in their server
+            reply = response.output_text or f'Empty {model} response!'
+            totalCost = await calculateUsageCost(model, response)
+            await LogLLMResponses(ctx, model, response.usage, totalCost, userPrompt, response.output_text, channelType, fileAttachment)
+            async with ConfigLock:
+                SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
+                SamsonConfig[userID]["Current LLM Usage"] += totalCost
+                SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                    await file.write(json.dumps(SamsonConfig, indent=4))
             return reply
-        except openai.RateLimitError as RateLimitError:
-            logMessage += f"\nRate Limit Error: {RateLimitError}\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"YOUR PROMPT EXCEEDED SAMSON RATE LIMIT"
-        except openai.BadRequestError as BadRequestError:
-            logMessage += f"\nBad Request Error: {BadRequestError}\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
+        except Exception as e:
+            await LogLLMResponses(ctx, model, None, 0, userPrompt, str(e), channelType, fileAttachment)
             return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
-        except openai.APITimeoutError as APITimeoutError:
-            logMessage += f"\nAPI Timeout Error: {APITimeoutError}\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return await gpt_text_and_picture_inputs_only(userPrompt, userName, model, instructions, fileUpload)
 
 
-async def gemini_text_and_picture_and_audio_only(userInput: str, userName: str, model: str, fileUpload:str =None, audio: bool=None) -> str:
+async def gemini_text_and_picture_and_audio_only(ctx, userInput: dict, model: str, thinking: Literal["minimal", "low", "medium", "high", "xhigh"], instructions: str, channelType: Literal["Public Discord Server", "Private DM"]) -> str:
     """
     Description: REST API call to Gemini model for chat, picture,and audio prompt
-    :param userInput: User's prompt
-    :param userName: User's Discord username
+    :param ctx: Discord Context
+    :param userInput: User's input data (Image, Audio or Text)
     :param model: Gemini model being requested to answer the prompt
-    :param fileUpload: None, if no file is being uploaded, else the path of the file
-    :param audio: None, if the prompt task is not for any audio-related
+    :param thinking: Thinking level being requested
+    :param instructions: System instructions
+    :param channelType: Type of channel being requested (DM or Server)
     :return: API response from Gemini model
     """
-    logMessage = f"{time.ctime(time.time())}\n{userName}: {userInput}"
-    if fileUpload is not None:
-        if fileUpload.endswith(".pdf"):
-            logMessage += f"\nUser attached a PDF file!"
-        else:
-            logMessage += f"\nUser attached an image file!"
-        uploadedFile = await GEMINIclient.aio.files.upload(file=fileUpload)
-        prompt = [uploadedFile, userInput]
+    if userInput.get("Image", None) is not None:
+        b64Data, fileExt, ftype = userInput["Image"]
+        fileAttachment = '1 Image File'
+    elif userInput.get("PDF", None) is not None:
+        b64Data, fileExt, ftype = userInput["PDF"]
+        fileAttachment = '1 PDF File'
+    elif userInput.get("Audio", None) is not None:
+        b64Data, fileExt, ftype = userInput["Audio"]
+        fileAttachment = '1 Audio File'
     else:
-        prompt = userInput
-    totalInputTokenCount = (await GEMINIclient.aio.models.count_tokens(model=model, contents=prompt)).total_tokens
-    logMessage += f"\nTotal Input Tokens: {totalInputTokenCount} tokens"
-    if totalInputTokenCount > LLMMODELINFORMATION[model]["Maximum Input Tokens"] or totalInputTokenCount > LLMMODELINFORMATION[model]["TPM"]:
-        if totalInputTokenCount > LLMMODELINFORMATION[model]["Maximum Input Tokens"]:
-            logMessage += f"\nTotal input tokens exceeding model {model } input token limit of {LLMMODELINFORMATION[model]["Maximum Input Tokens"]} tokens!\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputTokenCount} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLMMODELINFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
-        else:
-            logMessage += f"\nTotal input tokens exceeding model {model} TPM limit of {LLMMODELINFORMATION[model]["TPM"]} tokens!\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputTokenCount} TOKENS EXCEEDING THE MODEL {model} TPM LIMIT OF {LLMMODELINFORMATION[model]["TPM"]} TOKENS!"
-    else:
-        try:
-            if audio is None:
-                response = await GEMINIclient.aio.models.generate_content(model=model, contents=prompt)
-            else:
-                response = await GEMINIclient.aio.models.generate_content(
-                    model=model,
-                    contents=userInput,
-                    config=types.GenerateContentConfig(
-                        response_modalities=["AUDIO"],
-                        speech_config=types.SpeechConfig(
-                            voice_config=types.VoiceConfig(
-                                prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                                    voice_name='Algenib',
-                                )
-                            )
-                        ),
-                    )
-                )
-                data = response.candidates[0].content.parts[0].inline_data.data
-                with wave.open("SamsonResponse.wav", "wb") as wf:
-                    wf.setnchannels(1)
-                    wf.setsampwidth(2)
-                    wf.setframerate(24000)
-                    wf.writeframes(data)
-            if fileUpload is not None:
-                os.remove(fileUpload)
-            reply = response.text
-            totalCachedRead = response.usage_metadata.cached_content_token_count or 0
-            totalRawInputTokens = response.usage_metadata.prompt_token_count - totalCachedRead
-            totalOutputTokenCount = response.usage_metadata.total_token_count - response.usage_metadata.prompt_token_count
-            cMonth = time.ctime(time.time()).split()[1]
-            cDay = time.ctime(time.time()).split()[2]
-            totalCost = calculateUsageCost(model, [totalRawInputTokens, totalCachedRead, 0], totalOutputTokenCount, "General Chat")
-            await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv", "a", [f"{cMonth} {cDay}", totalInputTokenCount, totalOutputTokenCount, model, totalCost], MonthlyCSVLock)
-            await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv", "a", [f"{cMonth} {cDay}", totalInputTokenCount, totalOutputTokenCount, model, totalCost], YearlyCSVLock)
-            logMessage += f"\nGemini {model}: {reply}\nTotal Output Tokens: {totalOutputTokenCount} tokens\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return reply
-        except errors.ClientError as ClientError:
-            if fileUpload is not None:
-                os.remove(fileUpload)
-            logMessage += f"\nClient-side failure ({ClientError.code}): {ClientError.message}\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
-        except errors.ServerError as ServerError:
-            if fileUpload is not None:
-                os.remove(fileUpload)
-            logMessage += f"\nGoogle Server failure ({ServerError.code}): {ServerError.message}\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
-        except errors.APIError as APIError:
-            if fileUpload is not None:
-                os.remove(fileUpload)
-            logMessage += f"\nGeneric SDK error: {APIError}\n\n"
-            await LoggingGPTandGeminiOutputs(logMessage)
-            return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
+        b64Data, fileExt, ftype = '', '', ''
+        fileAttachment = ''
+    textPrompt = userInput.get("Text", '')
 
-async def gpt_text_and_audio_only(userInput: list, userName: str, model: str, instructions: str, option: str) -> str|bytes:
+    userID = str(ctx.author.id) if channelType == "Private DM" else str(ctx.user.id)
+    try:
+        if model not in ["gemini-3.5-transcribe", "gemini-3.8-flash-tts"]:
+            lastResponseID = SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] or None
+            if fileAttachment:
+                fileData = await asyncio.to_thread(base64.b64decode, b64Data)
+                inputTokenCountRequestQuery = types.Content(role="user", parts=[types.Part.from_bytes(data=fileData, mime_type=fileExt), types.Part.from_text(text=f"{instructions}\n{textPrompt}")])
+            else:
+                inputTokenCountRequestQuery = f"{instructions}\n{textPrompt}"
+            totalInputToken = (await GEMINI_LLM.aio.models.count_tokens(model=model, contents=inputTokenCountRequestQuery)).total_tokens
+            if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLM_MODEL_INFORMATION[model]["TPM"]:
+                if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]:
+                    return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
+                else:
+                    return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
+            if fileAttachment:
+                requestQuery = [{"type": ftype, "data": b64Data, "mime_type": fileExt}, {"type": "text", "text": textPrompt}]
+            else:
+                requestQuery = [{"type": "text", "text": textPrompt}]
+            response = await GEMINI_LLM.aio.interactions.create(model=model, input=requestQuery, system_instruction=instructions, generation_config={"thinking_level": thinking}, previous_interaction_id=lastResponseID, store=True)
+            async with ConfigLock:
+                SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
+            finalResponse = response.output_text or f'Empty {model} response!'
+        elif model == "gemini-3.5-transcribe":
+            response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": ftype, "data": b64Data, "mime_type": fileExt}])
+            finalResponse = response.output_text or 'gemini-3.5-transcribe generate empty transcription'
+        else:
+            response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": "user_input", "content": [{"type": "text", "text": textPrompt, "annotations": [{"type": "speech_metadata", "style": instructions}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": "Algenib"}]}, system_instruction=instructions)
+            finalResponse = response.output_audio.data or 'No audio data was generated!'
+        totalCost = await calculateUsageCost(model, response)
+        await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt, finalResponse,  channelType, fileAttachment)
+        async with ConfigLock:
+            SamsonConfig[userID]["Current LLM Usage"] += totalCost
+            SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                await file.write(json.dumps(SamsonConfig, indent=4))
+        return finalResponse
+    except Exception as e:
+        await LogLLMResponses(ctx, model, None, 0, textPrompt, str(e),  channelType, fileAttachment)
+        return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
+
+
+async def gpt_text_and_audio_only(ctx: Any, userInput: dict, instructions: str, useCase: str, channelType: Literal["Public Discord Server", "Private DM"], model: str) -> tuple[str, str]:
     """
     Description: REST API call to OpenAI model for audio and text prompt
-    :param userInput: User's prompt consisting of text and/or audio file
-    :param userName: User's Discord username
-    :param model: OpenAI audio model being requested to answer the prompt
+    :param ctx: Discord context
+    :param userInput: A dictionary of user input data
     :param instructions: System instructions
-    :param option: Specified whether to output a text or audio
-    :return: API response from OpenAI model in a list contains audio data and text
+    :param useCase: What is the use case scenario?
+    :param channelType: What channel type?
+    :param model: What GPT audio model?
+    :return: API response from OpenAI model in a tuple contains text and audio data
     """
-    logMessage = f"{time.ctime(time.time())}"
-    if option == "text-output":
-        logMessage += f"\n{userName}: {userInput[0]}\nUser attached an audio file!"
-        reply = await GPTclient.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": instructions},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": userInput[0]},
-                        {
-                            "type": "input_audio",
-                            "input_audio": {
-                                "data": userInput[1],
-                                "format": userInput[2]
-                            }
-                        }
-                    ]
-                }
-            ]
-        )
-        logMessage += f"\nTotal Input Tokens: {reply.usage.prompt_tokens} tokens\nChatGPT {model}: {reply.choices[0].message.content}\nTotal Output Tokens: {reply.usage.total_tokens - reply.usage.prompt_tokens} tokens\n\n"
-        totalInputTokenCount = reply.usage.prompt_tokens
-        totalOutputTokenCount = reply.usage.total_tokens - reply.usage.prompt_tokens
-        cMonth = time.ctime(time.time()).split()[1]
-        cDay = time.ctime(time.time()).split()[2]
-        totalCost = calculateUsageCost(model, [totalInputTokenCount, 0, 0], totalOutputTokenCount, "Audio-Prompt-Text-Output")
-        await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv", "a",[f"{cMonth} {cDay}", totalInputTokenCount, totalOutputTokenCount, model, totalCost], MonthlyCSVLock)
-        await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv", "a", [f"{cMonth} {cDay}", totalInputTokenCount, totalOutputTokenCount, model, totalCost], YearlyCSVLock)
-        await LoggingGPTandGeminiOutputs(logMessage)
-        return reply.choices[0].message.content
+    audioInputData = userInput.get("Audio Prompt", None)
+    textPrompt = userInput.get("Text Prompt", None)
+    if audioInputData:
+        fileAttachment = "1 Audio File"
     else:
-        logMessage += f"\n{userName}: {userInput[0]}"
-        reply = await GPTclient.chat.completions.create(
-            model=model,
-            modalities=['text', 'audio'],
-            audio={"voice": "onyx", "format": "wav"},
-            messages=[
-                {"role": "system", "content": instructions},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": userInput[0]
-                         }
-                    ]
-                }
-            ]
-        )
-        logMessage += f"\nTotal Input Tokens: {reply.usage.prompt_tokens} tokens\nChatGPT {model}: {reply.choices[0].message.audio.transcript}\nTotal Output Tokens: {reply.usage.total_tokens - reply.usage.prompt_tokens} tokens\n\n"
-        totalInputTokenCount = reply.usage.prompt_tokens
-        totalOutputTokenCount = reply.usage.total_tokens - reply.usage.prompt_tokens
-        cMonth = time.ctime(time.time()).split()[1]
-        cDay = time.ctime(time.time()).split()[2]
-        totalCost = calculateUsageCost(model, [totalInputTokenCount, 0, 0], totalOutputTokenCount, "Text-Prompt-Audio-Output")
-        await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv", "a",[f"{cMonth} {cDay}", totalInputTokenCount, totalOutputTokenCount, model, totalCost], MonthlyCSVLock)
-        await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv", "a",[f"{cMonth} {cDay}", totalInputTokenCount, totalOutputTokenCount, model, totalCost], YearlyCSVLock)
-        await LoggingGPTandGeminiOutputs(logMessage)
-        return reply.choices[0].message.audio.data
+        fileAttachment = ""
 
-
-async def gpt_text_interactive_chat(userInput: str, userDiscordID: list, instructions: str) -> str:
-    """
-    Description: REST API call to OpenAI text only model with conversation history context enable
-    :param userInput: User's prompt
-    :param userDiscordID: A list of user Discord ID and Discord name
-    :param instructions: System instructions
-    :return: API responses from the API call
-    """
-    model = "gpt-5.6-terra"
-    userID = userDiscordID[0]
-    userName = userDiscordID[1]
-    if SamsonConfig[str(userID)]["Latest Conversation ID"]:
-        lastChatResponseID = SamsonConfig[str(userID)]["Latest Conversation ID"]
-        totalInputToken = (await GPTclient.responses.input_tokens.count(model=model, instructions=instructions, previous_response_id=lastChatResponseID, input=userInput)).input_tokens
-    else:
-        lastChatResponseID = None
-        totalInputToken = (await GPTclient.responses.input_tokens.count(model=model, instructions=instructions, input=userInput)).input_tokens
-
-    logMessage = f"{time.ctime(time.time())}\n{userName}: {userInput}\nUser instructions: {instructions}\nTotal Input Tokens: {totalInputToken} tokens"
-
-    if totalInputToken > LLMMODELINFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLMMODELINFORMATION[model]["TPM"]:
-        if SamsonConfig[str(userID)]["Latest Conversation ID"]:
-            SamsonConfig[str(userID)]["Latest Conversation ID"] = ""
-            lastChatResponseID = ""
-            async with ConfigLock:
-                async with aiofiles.open(CONFIGFILEPATH, "w") as file:
-                    await file.write(json.dumps(SamsonConfig, indent=4))
-        else:
-            if totalInputToken > LLMMODELINFORMATION[model]["Maximum Input Tokens"]:
-                logMessage += f"\nTotal input tokens exceeding model {model} input token limit of {LLMMODELINFORMATION[model]["Maximum Input Tokens"]} tokens!\n\n"
-                await LoggingGPTandGeminiOutputs(logMessage)
-                return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLMMODELINFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
-            else:
-                logMessage += f"\nTotal input tokens exceeding model {model} TPM limit of {LLMMODELINFORMATION[model]["TPM"]} tokens!\n\n"
-                await LoggingGPTandGeminiOutputs(logMessage)
-                return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLMMODELINFORMATION[model]["TPM"]} TOKENS!"
+    userID = str(ctx.author.id) if channelType == "Private DM" else str(ctx.user.id)
     try:
-        if lastChatResponseID:
-            response = await GPTclient.responses.create(
-                model=model,
-                instructions=instructions,
-                input=userInput,
-                previous_response_id=lastChatResponseID,
-                store=True # Tell OpenAI to store the conversation in their server, this enables user conversation history context
-            )
+        if useCase in ["Audio Input and Audio Response", "Audio Summarization", "Text-to-audio Narration"]:
+            if useCase in ["Audio Input and Audio Response", "Audio Summarization"]:
+                b64AudioData, audioExt = audioInputData
+                textPrompt = f"{'Please listen to the audio recording and provide ONLY a helpful audio response!' if textPrompt else textPrompt}"
+                userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}, {"type": "input_audio", "input_audio": {"data": b64AudioData, "format": audioExt}}]}
+            else:
+                userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}]}
+            response = await OPENAI_LLM.chat.completions.create(model=model, modalities=["text", "audio"], audio={"voice": "onyx", "format": "wav"}, messages=[{"role": "system", "content": instructions}, userRequest], store=True)
+            textResponse = response.choices[0].message.content or ''
+            audioResponse = response.choices[0].message.audio.data or ''
         else:
-            response = await GPTclient.responses.create(
-                model=model,
-                instructions=instructions,
-                input=userInput,
-                store=True
-            )
-        SamsonConfig[str(userID)]["Latest Conversation ID"] = response.id
+            b64AudioData, audioExt = audioInputData
+            audioBytes = await asyncio.to_thread(base64.b64decode, b64AudioData)
+            response = await OPENAI_LLM.audio.transcriptions.create(model=model, file=(f"file.{audioExt}", audioBytes, f"audio/{'mpeg' if audioExt == 'mp3' else 'wav'}"))
+            textResponse = response.text
+            audioResponse = ''
+        totalCost = await calculateUsageCost(model, response)
+        await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt or '', textResponse,  channelType, fileAttachment)
         async with ConfigLock:
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
+            SamsonConfig[userID]["Current LLM Usage"] += totalCost
+            SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                 await file.write(json.dumps(SamsonConfig, indent=4))
-        reply = response.output_text
-        totalCachedRead = response.usage.input_tokens_details.cached_tokens
-        totalCachedWrite = response.usage.input_tokens_details.cache_write_tokens
-        totalRawInputTokens = response.usage.input_tokens - (totalCachedRead + totalCachedWrite)
-        totalOutputTokenCount = response.usage.output_tokens
-        logMessage += f"\nOpenAI {model}: {reply}\nTotal Output Tokens: {totalOutputTokenCount} tokens\n\n"
-        await LoggingGPTandGeminiOutputs(logMessage)
-        cMonth = time.ctime(time.time()).split()[1]
-        cDay = time.ctime(time.time()).split()[2]
-        totalCost = calculateUsageCost(model, [totalRawInputTokens, totalCachedRead, totalCachedWrite], totalOutputTokenCount, "General Chat")
-        await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv", "a",[f"{cMonth} {cDay}", totalInputToken, totalOutputTokenCount, model, totalCost], MonthlyCSVLock)
-        await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv", "a",[f"{cMonth} {cDay}", totalInputToken, totalOutputTokenCount, model, totalCost], YearlyCSVLock)
-        return reply
-    except openai.RateLimitError as RateLimitError:
-        logMessage += f"\nRate Limit Error: {RateLimitError}\n\n"
-        await LoggingGPTandGeminiOutputs(logMessage)
-        return f"YOUR PROMPT EXCEEDED SAMSON RATE LIMIT"
-    except openai.BadRequestError as BadRequestError:
-        logMessage += f"\nBad Request Error: {BadRequestError}\n\n"
-        await LoggingGPTandGeminiOutputs(logMessage)
-        return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
-    except openai.APITimeoutError as APITimeoutError:
-        logMessage += f"\nAPI Timeout Error: {APITimeoutError}\n\n"
-        await LoggingGPTandGeminiOutputs(logMessage)
-        return await gpt_text_interactive_chat(userInput, userDiscordID, instructions)
+        return textResponse, audioResponse
+    except Exception as e:
+        await LogLLMResponses(ctx, model, None, 0, textPrompt or '', str(e),  channelType, fileAttachment)
+        return str(e), ""
 
 
 @tasks.loop(time=datetime.time(hour=0, minute=0, tzinfo=ZoneInfo("America/New_York")))  # A task every new day
 async def update_user_command_limit_and_llm_usage():
     global previousDate, previousMonth, previousYear
 
+    logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                  f"## Resetting User Daily Application Command Usage\n")
     try:
-        print("Resetting member daily application command usage limit...")
+        print("Resetting user daily application command usage limit...")
         async with ConfigLock:
             for userId in SamsonConfig:
-                SamsonConfig[userId]["Current command usage limit"] = COMMAND_USAGE
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
+                if userId != str(Samson.application_id):
+                    logMessage += f"- **{userId}:** Last Command Usage `{SamsonConfig[userId]["Current command usage limit"]}` -> New Command Usage `{COMMAND_USAGE}`\n"
+                    SamsonConfig[userId]["Current command usage limit"] = COMMAND_USAGE
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                 await file.write(json.dumps(SamsonConfig, indent=4))
-        print("Successfully resetting member daily application command usage limit!")
-        await TaskLogging("Resetting member daily application command usage limit", "Success")
+        print("Successfully resetting user daily application command usage limit!")
+        await TaskLogging(logMessage + "\n---\n\n")
     except Exception as error:
-        print(f"An error occurs while resetting member daily application command usage limit\n{error}")
-        await TaskLogging("Resetting member daily application command usage limit", f"Error: {error}")
+        print(f"An error occurs while resetting user daily application command usage limit\n{error}")
+        logMessage += (f"## CRITICAL ERROR\n"
+                       f"**{error}**\n\n---\n\n")
+        await TaskLogging(logMessage)
+
+    if (datetime.datetime.now(ZoneInfo("America/New_York"))).weekday() == 0: # Every Monday morning
+        logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                      f"## Resetting User Weekly LLM Usage\n")
+        try:
+            print("Resetting user weekly LLM usage...")
+            async with ConfigLock:
+                for userId in SamsonConfig:
+                    if userId != str(Samson.application_id):
+                        logMessage += f"- **{userId}:** Last Weekly LLM Usage `${SamsonConfig[userId]["Current LLM Usage"]}` -> New Weekly LLM Usage `$0`\n"
+                        SamsonConfig[userId]["Current LLM Usage"] = 0
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                    await file.write(json.dumps(SamsonConfig, indent=4))
+            print("Successfully resetting user weekly LLM usage!")
+            await TaskLogging(logMessage + "\n---\n\n")
+        except Exception as error:
+            print(f"An error occurs while resetting user weekly LLM usage!\n{error}")
+            logMessage += (f"## CRITICAL ERROR\n"
+                           f"**{error}**\n\n---\n\n")
+            await TaskLogging(logMessage)
 
     currentTime = time.ctime(time.time()).split()
-
 
     # Checking new date
     if currentTime[2] != previousDate:
         print(f"New Day of the Month Change: {previousMonth} {previousDate} -> {currentTime[1]} {currentTime[2]}")
+        logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                          f"## Updating LLMMonthlyUsageReport.png\n")
         try:
             print(f"Updating LLMMonthlyUsageReport.png...")
             async with MonthlyCSVLock:
-                monthlyData = await asyncio.to_thread(pd.read_csv, f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv")
+                monthlyData = await asyncio.to_thread(pd.read_csv, f"{LLM_USAGE_LOG_DIR}LLMMonthlyUsage.csv")
             monthlyTotalInputToken = []
             monthlyTotalOutputToken = []
             monthlyTotalCost = []
@@ -868,9 +870,10 @@ async def update_user_command_limit_and_llm_usage():
                 {"values": monthlyTotalCost, "title": "Total Cost ($)", "color": "Orange"},
             ]
             dates = [str(date) for date in range(1, int(previousDate) + 1)]
-            plotBarCharts(datasets, dates, "LLM Usage - Monthly Overview", f"{LLMUSAGELOGDIR}{previousYear}/{previousMonth}/LLMMonthlyUsageReport.png")
+            plotBarCharts(datasets, dates, "LLM Usage - Monthly Overview", f"{LLM_USAGE_LOG_DIR}{previousYear}/{previousMonth}/LLMMonthlyUsageReport.png")
             print(f"Successfully Updating LLMMonthlyUsageReport.png!")
-            await TaskLogging("Updating LLMMonthlyUsageReport.png", "Success")
+            logMessage += (f"- **Update Success**\n"
+                           f"## Updating LLMModelsUsed.png\n")
 
             try:
                 print(f"Updating LLMModelsUsed.png...")
@@ -882,16 +885,22 @@ async def update_user_command_limit_and_llm_usage():
                         LLMModelUses.append(1)
                     else:
                         LLMModelUses[LLMModels.index(row["LLM Models"])] += 1
-                plotModelCalls(LLMModels, LLMModelUses, f"{LLMUSAGELOGDIR}{previousYear}/{previousMonth}/LLMModelsUsed.png")
+                plotModelCalls(LLMModels, LLMModelUses, f"{LLM_USAGE_LOG_DIR}{previousYear}/{previousMonth}/LLMModelsUsed.png")
                 print(f"Successfully Updating LLMModelsUsed.png!")
-                await TaskLogging("Updating LLMModelsUsed.png", "Success")
+                logMessage += f"- **Update Success**\n\n---\n\n"
+                await TaskLogging(logMessage)
+
             except Exception as error:
                 print(f"An error occurs while updating LLMModelsUsed.png\n{error}")
-                await TaskLogging("Updating LLMModelsUsed.png", f"Error: {error}")
+                logMessage += (f"## CRITICAL ERROR\n"
+                               f"**{error}**\n\n---\n\n")
+                await TaskLogging(logMessage)
 
         except Exception as error:
             print(f"An error occurs while updating LLMMonthlyUsageReport.png\n{error}")
-            await TaskLogging("Updating LLMMonthlyUsageReport.png", f"Error: {error}")
+            logMessage += (f"## CRITICAL ERROR\n"
+                               f"**{error}**\n\n---\n\n")
+            await TaskLogging(logMessage)
 
         previousDate = currentTime[2]
 
@@ -899,10 +908,12 @@ async def update_user_command_limit_and_llm_usage():
     # Checking new year
     if currentTime[4] != previousYear:
         print(f"New Year Change: {previousYear} -> {currentTime[4]}")
+        logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                        f"## Generating LLM Usage Yearly Report\n")
         try:
             print(f"Generating LLM Usage Yearly Report...")
             async with YearlyCSVLock:
-                yearlyData = await asyncio.to_thread(pd.read_csv, f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv")
+                yearlyData = await asyncio.to_thread(pd.read_csv, f"{LLM_USAGE_LOG_DIR}LLMYearlyUsage.csv")
             months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
             monthlyTotalInputTokens = []
             monthlyTotalOutputTokens = []
@@ -924,33 +935,42 @@ async def update_user_command_limit_and_llm_usage():
                 {"values": monthlyTotalOutputTokens, "title": "Total Output Tokens", "color": "Green"},
                 {"values": monthlyTotalCosts, "title": "Total Cost ($)", "color": "Orange"},
             ]
-            plotBarCharts(datasets, months, "LLM Usage - End of Year Overview",f"{LLMUSAGELOGDIR}{previousYear}/FullYearUsageReport.png")
+            plotBarCharts(datasets, months, "LLM Usage - End of Year Overview",f"{LLM_USAGE_LOG_DIR}{previousYear}/FullYearUsageReport.png")
             print(f"Successfully Generating LLM Usage Yearly Report!")
-            await TaskLogging("Generating LLM Usage Yearly Report", "Success")
+            logMessage += (f"- **End Of Year LLM Usage Report Saved At `{LLM_USAGE_LOG_DIR}{previousYear}/FullYearUsageReport.png`**\n"
+                           f"## Resetting LLMYearlyUsage.csv\n")
 
             try:
                 print(f"Resetting LLMYearlyUsage.csv...")
-                await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMYearlyUsage.csv", "w",["Date", "Total Input Tokens", "Total Output Tokens", "LLM Models", "Total Cost"], YearlyCSVLock)
+                await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMYearlyUsage.csv", "w", ["Date", "Total Input Tokens", "Total Output Tokens", "LLM Models", "Total Cost"], YearlyCSVLock)
                 print(f"Successfully resetting LLMYearlyUsage.csv!")
-                await TaskLogging("Resetting LLMYearlyUsage.csv", "Success")
+                logMessage += (f"- **Resetting LLMYearlyUsage.csv Done!**\n"
+                               f"## Creating A New Year Folder\n")
 
                 try:
                     print(f"Creating a new year folder...")
-                    os.mkdir(f"{LLMUSAGELOGDIR}{currentTime[4]}")
+                    os.mkdir(f"{LLM_USAGE_LOG_DIR}{currentTime[4]}")
                     print(f"Successfully create a new year folder!")
-                    await TaskLogging("Creating a new year folder", "Success")
+                    logMessage += f"- **Creating a new year folder at `{LLM_USAGE_LOG_DIR}{currentTime[4]}`**\n\n---\n\n"
+                    await TaskLogging(logMessage)
 
                 except Exception as error:
                     print(f"An error occurs while creating a new year folder\n{error}")
-                    await TaskLogging("Creating a new year folder", f"Error: {error}")
+                    logMessage += (f"## CRITICAL ERROR\n"
+                               f"**{error}**\n\n---\n\n")
+                    await TaskLogging(logMessage)
 
             except Exception as error:
                 print(f"An error occurs while resetting LLMYearlyUsage.csv\n{error}")
-                await TaskLogging("Resetting LLMYearlyUsage.csv", f"Error: {error}")
+                logMessage += (f"## CRITICAL ERROR\n"
+                               f"**{error}**\n\n---\n\n")
+                await TaskLogging(logMessage)
 
         except Exception as error:
             print(f"An error occurs while generating LLM Usage Yearly Report\n{error}")
-            await TaskLogging("Generating LLM Usage Yearly Report", f"Error: {error}")
+            logMessage += (f"## CRITICAL ERROR\n"
+                           f"**{error}**\n\n---\n\n")
+            await TaskLogging(logMessage)
 
         previousYear = currentTime[4]
 
@@ -958,742 +978,703 @@ async def update_user_command_limit_and_llm_usage():
     # Checking new month
     if currentTime[1] != previousMonth:
         print(f"New Month Change: {previousMonth} -> {currentTime[1]}")
+        logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                      f"## Resetting Samson Monthly LLM usage\n")
+        try:
+            print("Resetting Samson Monthly LLM usage...")
+            async with ConfigLock:
+                logMessage += f"**Samson Previous Monthly LLM Usage `${SamsonConfig[str(Samson.application_id)]["Current LLM Usage"]}` -> $0\n\n---\n\n"
+                SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] = 0
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                    await file.write(json.dumps(SamsonConfig, indent=4))
+            print("Successfully resetting Samson Monthly LLM usage!")
+            await TaskLogging(logMessage)
+        except Exception as error:
+            print(f"An error occurs while resetting Samson Monthly LLM usage!\n{error}")
+            logMessage += (f"## CRITICAL ERROR\n"
+                           f"**{error}**\n\n---\n\n")
+
+        logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
+                      f"## Resetting LLMMonthlyUsage.csv\n")
         try:
             print(f"Resetting LLMMonthlyUsage.csv...")
-            await writingLLMUsageCsv(f"{LLMUSAGELOGDIR}LLMMonthlyUsage.csv", "w", ["Date", "Total Input Tokens", "Total Output Tokens", "LLM Models", "Total Cost"], MonthlyCSVLock)
+            await writingLLMUsageCsv(f"{LLM_USAGE_LOG_DIR}LLMMonthlyUsage.csv", "w", ["Date", "Total Input Tokens", "Total Output Tokens", "LLM Models", "Total Cost"], MonthlyCSVLock)
             print(f"Successfully resetting LLMMonthlyUsage.csv!")
-            await TaskLogging("Resetting LLMMonthlyUsage.csv", f"Success")
+            logMessage += (f"**Resetting LLMMonthlyUsage.csv Done!**\n"
+                           f"## Creating A New Month Folder\n")
 
             try:
                 print(f"Creating a new month folder...")
-                os.mkdir(f"{LLMUSAGELOGDIR}{currentTime[4]}/{currentTime[1]}")
+                os.mkdir(f"{LLM_USAGE_LOG_DIR}{currentTime[4]}/{currentTime[1]}")
                 print(f"Successfully create a new month folder!")
-                await TaskLogging("Creating a new month folder", f"Success")
+                logMessage += f"- **Creating a new month folder at `{LLM_USAGE_LOG_DIR}{currentTime[4]}/{currentTime[1]}`**\n\n---\n\n"
+                await TaskLogging(logMessage)
 
             except Exception as error:
                 print(f"An error occurs while creating a new month folder\n{error}")
-                await TaskLogging("Creating a new month folder", f"Error: {error}")
+                logMessage += (f"## CRITICAL ERROR\n"
+                               f"**{error}**\n\n---\n\n")
 
         except Exception as error:
             print(f"An error occurs while resetting LLMMonthlyUsage.csv\n{error}")
-            await TaskLogging("Resetting LLMMonthlyUsage.csv", f"Error: {error}")
+            logMessage += (f"## CRITICAL ERROR\n"
+                           f"**{error}**\n\n---\n\n")
         previousMonth = currentTime[1]
 
 
 # Command for Bot Owner ONLY!
 @Samson.tree.command(
-    name="add_command",
-    description="Adding additional command usage to a mentioned user in the server. Bot Owner Only Command!!!"
+    name="command_usage",
+    description="Adding or reducing command usage value to a mentioned user in the server. Bot Owner Only Command!!!"
 )
-@app_commands.describe(
-    username="Mention a user in the server, e.g., @user123",
-    value="How many command usage value to be added?"
-)
-async def add_command(ctx, username: discord.User, value: int):
+@app_commands.describe(user="Mention a user in the server, e.g., @user123", action="ADD or REDUCE", value="How many command usage value to be added or removed?")
+@app_commands.guild_only
+async def command_usage(ctx, user: discord.User, action: Literal["ADD", "REDUCE"], value: int):
     await ctx.response.defer(ephemeral=True)
     if ctx.user.id == OWNER_DISCORD_USER_ID:
-
-        async with ConfigLock:
-            SamsonConfig[str(username.id)]["Current command usage limit"] += value
-
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
-                await file.write(json.dumps(SamsonConfig, indent=4))
-
-        await ApplicationCommandLogging(ctx.user.name, f"/add_command {username} {value}\nCommand Status: Approved")
-        await ctx.followup.send("Command Successfully Executed!")
+        if user.id != Samson.application_id:
+            currentCommandUsage = SamsonConfig[str(user.id)]["Current command usage limit"]
+            async with ConfigLock:
+                if action == "ADD":
+                    SamsonConfig[str(user.id)]["Current command usage limit"] += value
+                elif action == "REDUCE":
+                    SamsonConfig[str(user.id)]["Current command usage limit"] -= value
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                    await file.write(json.dumps(SamsonConfig, indent=4))
+            await DiscordApplicationCommandLog(ctx, "/command_usage", f"Approved/{user.name} {'gained additional' if action == 'ADD' else 'lost'} {value} from current daily command usage of {currentCommandUsage}")
+            await ctx.followup.send(f"Command Successfully Executed!\n**{user.name} current command usage value:** `{SamsonConfig[str(user.id)]["Current command usage limit"]}`")
+        else:
+            await DiscordApplicationCommandLog(ctx, "/command_usage", f"Denied/This command does not applied to Samson itself!")
+            await ctx.followup.send(f"This command does not applied to Samson itself!")
     else:
-        await ApplicationCommandLogging(ctx.user.name, f"/add_command {username} {value}\nCommand Status: Denied/Command runs by unauthorized personnel")
+        await DiscordApplicationCommandLog(ctx, "/command_usage", f"Denied/{ctx.user.name} is not Samson owner!")
         await ctx.followup.send("This command can only be used by the owner of this bot!")
 
 
 # Command for Bot Owner ONLY!
-@Samson.tree.command(
-    name="get_user_list_of_permissions",
-    description="Get the permissions granted to a mentioned user in the server. Bot Owner Only Command!!!"
-)
+@Samson.tree.command(name="get_user_list_of_permissions", description="Get the permissions granted to a mentioned user in the server. Bot Owner Only Command!!!")
 @app_commands.describe(member="Mention a user in the server, e.g., @user123")
+@app_commands.guild_only
 async def get_user_list_of_permissions(ctx, member: discord.User):
     await ctx.response.defer(ephemeral=True)
     if ctx.user.id == OWNER_DISCORD_USER_ID:
-        if not isDMChannel(ctx.channel):
+        try:
             memberPermissions = member.guild_permissions
             permissionList = []
             for permission, status in iter(memberPermissions):
-                permissionList.append(f"{permission.replace("_", " ").upper()}: {status}")
-            await ctx.followup.send(f"Permissions for '{member.name}' from Server '{ctx.channel.guild.name}':\n" + "\n".join(permissionList))
-            await ApplicationCommandLogging(ctx.user.name, f"/get_user_list_of_permissions {member}\nCommand Status: Approved")
-        else:
-            await ApplicationCommandLogging(ctx.user.name, f"/get_user_list_of_permissions {member}\nCommand Status: Denied/Command runs in DM channel")
-            await ctx.followup.send("Command can not work in DM channel")
+                permissionList.append(f"- **{permission.replace("_", " ").upper()}:** `{status}`")
+            await DiscordApplicationCommandLog(ctx, "/get_user_list_of_permissions", f"Approved/User {member.name} permission list within the server was sent!")
+            await ctx.followup.send(f"# Permissions for '{member.name}' from Server '{ctx.channel.guild.name}'\n" + "\n".join(permissionList))
+        except Exception as error:
+            await DiscordApplicationCommandLog(ctx, "/get_user_list_of_permissions", f"Denied/Error {error}")
+            await ctx.followup.send(f"Error Retrieving Permissions for '{member.name}' from Server '{ctx.channel.guild.name}':\n{error}")
     else:
-        await ApplicationCommandLogging(ctx.user.name, f"/get_user_list_of_permissions {member}\nCommand Status: Denied/Command runs by unauthorized personnel")
+        await DiscordApplicationCommandLog(ctx, "/get_user_list_of_permissions", f"Denied/{ctx.user.name} is not Samson owner!")
         await ctx.followup.send("This command can only be used by the owner of this bot!")
 
 
 # Command for Bot Owner ONLY!
-@Samson.tree.command(
-    name="application_command_config",
-    description="Permanently Ban or Unban a member from the server to use certain application command!"
-)
+@Samson.tree.command(name="application_command_config", description="Permanently Ban or Unban a member from the server to use certain application command!")
 @app_commands.describe(
     action="Ban or unban a member from the server to use certain application command",
     member="Mention a user in the server, e.g., @user123",
     application_command="What application command from the list to be banned?"
 )
-async def application_command_config(ctx, action: Literal["BAN", "UNBAN"], member: discord.User, application_command: Literal["/samson", "/clear_last_message", "/clear_all_message", "/clear_user_message", "/react", "/direct_message", "/customized_gif_generator", "/openai_gpt_chat", "/google_gemini_chat", "/openai_gpt_audio", "/google_gemini_audio"]):
+async def application_command_config(ctx, action: Literal["BAN", "UNBAN"], member: discord.User, application_command: Literal["/clear_last_message", "/clear_all_message", "/clear_user_message",  "/direct_message", "/openai_gpt_chat", "/google_gemini_chat", "/openai_gpt_audio", "/google_gemini_audio", "/roleplay"]):
     await ctx.response.defer(ephemeral=True)
     if ctx.user.id == OWNER_DISCORD_USER_ID:
-        if not isDMChannel(ctx.channel):
+        if member.id != Samson.application_id:
             async with ConfigLock:
-                if SamsonConfig.get(str(member.id), ""):
-                    if action == "BAN":
-                        if application_command in SamsonConfig[str(member.id)]["Banned Application Commands"]:
-                            await ctx.followup.send(f"User {member.name} has already been permanently banned from using {application_command}!")
-                        else:
-                            SamsonConfig[str(member.id)]["Banned Application Commands"].append(application_command)
-                            await ctx.followup.send(f"User {member.name} is permanently banned from using {application_command}!")
-                            try:
-                                await member.send(f"You have been banned from using {application_command} by my owner!")
-                            except Exception:
-                                pass
+                if action == "BAN":
+                    if application_command in SamsonConfig[str(member.id)]["Banned Application Commands"]:
+                        await ctx.followup.send(f"User {member.name} has already been permanently banned from using {application_command}!")
                     else:
-                        if application_command not in SamsonConfig[str(member.id)]["Banned Application Commands"]:
-                            await ctx.followup.send(f"User {member.name} has already been unbanned and allowed to use {application_command}!")
-                        else:
-                            SamsonConfig[str(member.id)]["Banned Application Commands"].remove(application_command)
-                            await ctx.followup.send(f"User {member.name} is unbanned and allowed to use {application_command}!")
-                            try:
-                                await member.send(f"You have been unbanned from using {application_command} by my owner!")
-                            except Exception:
-                                pass
-                else:
-                    if action == "BAN":
-                        SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": [application_command]}
+                        SamsonConfig[str(member.id)]["Banned Application Commands"].append(application_command)
                         await ctx.followup.send(f"User {member.name} is permanently banned from using {application_command}!")
                         try:
                             await member.send(f"You have been banned from using {application_command} by my owner!")
                         except Exception:
                             pass
+                else:
+                    if application_command not in SamsonConfig[str(member.id)]["Banned Application Commands"]:
+                        await ctx.followup.send(f"User {member.name} has already been unbanned and allowed to use {application_command}!")
                     else:
-                        SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": []}
+                        SamsonConfig[str(member.id)]["Banned Application Commands"].remove(application_command)
                         await ctx.followup.send(f"User {member.name} is unbanned and allowed to use {application_command}!")
-                async with aiofiles.open(CONFIGFILEPATH, "w") as file:
+                        try:
+                            await member.send(f"You have been unbanned from using {application_command} by my owner!")
+                        except Exception:
+                            pass
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                     await file.write(json.dumps(SamsonConfig, indent=4))
-                await ApplicationCommandLogging(ctx.user.name, f"/application_command_config {action} {member} {application_command}\nCommand Status: Approved")
+                await DiscordApplicationCommandLog(ctx, "/application_command_config", f"Approved/Samson Command '{application_command}' is {action} for User {member.name} - ID {member.id}!")
         else:
-            await ApplicationCommandLogging(ctx.user.name, f"/application_command_config {action} {member} {application_command}\nCommand Status: Denied/Command runs in DM channel")
-            await ctx.followup.send("Command can not work in DM channel")
+            await DiscordApplicationCommandLog(ctx, "/application_command_config", f"Denied/This command does not applied to Samson itself!")
+            await ctx.followup.send(f"This command does not applied to Samson itself!")
     else:
-        await ApplicationCommandLogging(ctx.user.name, f"/application_command_config {action} {member} {application_command}\nCommand Status: Denied/Command runs by unauthorized personnel")
+        await DiscordApplicationCommandLog(ctx, "/application_command_config", f"Denied/{ctx.user.name} is not Samson owner!")
         await ctx.followup.send("This command can only be used by the owner of this bot!")
 
 
 # Command for Bot Owner ONLY!
-@Samson.tree.command(
-    name="view_application_command_config",
-    description="Viewing Samson current application command configuration"
-)
-async def view_application_command_config(ctx):
+@Samson.tree.command(name="view_user_ban_command_status", description="Viewing Samson's users application command ban status")
+@app_commands.guild_only
+async def view_user_ban_command_status(ctx):
     await ctx.response.defer(ephemeral=True)
     if ctx.user.id == OWNER_DISCORD_USER_ID:
-        if not isDMChannel(ctx.channel):
-            async with ConfigLock:
-                report = ""
-                for member in ctx.guild.members:
-                    report += f"User {member.name} -ID {member.id} is permanently banned from using the following application commands:\n"
-                    if SamsonConfig.get(str(member.id), ""):
-                        for applicationCommand in SamsonConfig[str(member.id)]["Banned Application Commands"]:
-                            report += f"{applicationCommand}\n"
-                        report += "\n\n"
+        async with ConfigLock:
+            report = ""
+            for member in ctx.guild.members:
+                if member.id not in [Samson.application_id, OWNER_DISCORD_USER_ID]:
+                    report += f"User **{member.name}** -ID **{member.id}** is permanently banned from using the following application commands:\n"
+                    BannedApplicationCommands = SamsonConfig[str(member.id)]["Banned Application Commands"]
+                    if BannedApplicationCommands:
+                        for applicationCommand in BannedApplicationCommands:
+                            report += f"`{applicationCommand}`\n"
                     else:
-                        SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": []}
-                if len(report) > 1500:
-                    buffer = BytesIO()
-                    buffer.write(report.encode('utf-8'))
-                    buffer.seek(0)
-                    replyFile = discord.File(fp=buffer, filename="applicationCommandConfig.txt")
-                    await ctx.followup.send("", file=replyFile)
-                else:
-                    await ctx.followup.send(report)
-                async with aiofiles.open(CONFIGFILEPATH, "w") as file:
-                    await file.write(json.dumps(SamsonConfig, indent=4))
-                await ApplicationCommandLogging(ctx.user.name, f"/view_application_command_config\nCommand Status: Approved")
-        else:
-            await ApplicationCommandLogging(ctx.user.name, f"/view_application_command_config\nCommand Status: Denied/Command runs in DM channel")
-            await ctx.followup.send("Command can not work in DM channel")
+                        report += "No banned application commands!\n"
+                    report += "\n\n"
+            if len(report) > 1500:
+                replyFile = discord.File(fp=BytesIO(report.encode('utf-8')), filename="applicationCommandBanStatus.md")
+                await ctx.followup.send("", file=replyFile)
+            else:
+                await ctx.followup.send(report)
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                await file.write(json.dumps(SamsonConfig, indent=4))
+            await DiscordApplicationCommandLog(ctx, "/view_user_ban_command_status", f"Approved/Application Command Banned List For All Users Within The Server Was Displayed!")
     else:
-        await ApplicationCommandLogging(ctx.user.name, f"/view_application_command_config\nCommand Status: Denied/Command runs by unauthorized personnel")
+        await DiscordApplicationCommandLog(ctx, "/view_user_ban_command_status", f"Denied/{ctx.user.name} is not Samson owner!")
         await ctx.followup.send("This command can only be used by the owner of this bot!")
 
 
-@Samson.tree.command(
-    name="samson",
-    description="Get Information about Knight Samson."
+@Samson.tree.command(name="view_samson_config", description="Viewing your current personal configuration for Samson")
+async def view_samson_config(ctx):
+    await ctx.response.defer(ephemeral=True)
+    await ctx.followup.send(
+            f"# Your Personal LLM Configuration For Samson\n"
+            f"- **Preferred LLM Provider:** `{SamsonConfig[str(ctx.user.id)]["Preferred LLM Provider"]}`\n"
+            f"- **Your Current Weekly LLM Usage Limit:** `${SamsonConfig[str(ctx.user.id)]["Current LLM Usage"]}/${WEEKLY_LLM_USAGE_LIMIT}`\n"
+            f"- **Your Preferred OpenAI Model:** `{SamsonConfig[str(ctx.user.id)]["OpenAI Model"]}`\n"
+            f"- **Your Preferred OpenAI Model Reasoning Effort:** `{SamsonConfig[str(ctx.user.id)]["OpenAI Reasoning Effort"]}`\n"
+            f"- **Your Preferred Gemini Model:** `{SamsonConfig[str(ctx.user.id)]["Gemini Model"]}`\n"
+            f"- **Your Preferred Gemini Model Thinking Effort:** `{SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"]}`\n"
+            f"# Your Current Banned Application Command\n"
+            f"```{'None' if not SamsonConfig[str(ctx.user.id)]["Banned Application Commands"] else '\n'.join(SamsonConfig[str(ctx.user.id)]["Banned Application Commands"])}```")
+    await DiscordApplicationCommandLog(ctx, "/view_samson_config", f"Approved/Samson Configuration For User {ctx.user.name} - ID {ctx.user.id} was shown!")
+
+
+@Samson.tree.command(name="samson_llm_config", description="Modifying your current personal LLM configuration for Samson")
+@app_commands.describe(
+    llm_provider="Please select an LLM provider you prefer!",
+    openai_model="Please select an OpenAI chat model you prefer!",
+    openai_reasoning_effort="Please select the following OpenAI reasoning effort!",
+    gemini_model="Please select a Gemini multi-model model you prefer!",
+    gemini_thinking_level="Please select the following Gemini thinking level!",
 )
+async def samson_llm_config(ctx, llm_provider: Literal["OpenAI", "Google Gemini"], openai_model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.2"], openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"], gemini_model: Literal["gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neo", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.6-flash"], gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]):
+    await ctx.response.defer(ephemeral=True)
+    if openai_reasoning_effort in LLM_MODEL_INFORMATION[openai_model]["Reasoning"]:
+        if gemini_thinking_level in LLM_MODEL_INFORMATION[gemini_model]["Reasoning"]:
+            async with ConfigLock:
+                SamsonConfig[str(ctx.user.id)]["Preferred LLM Provider"] = llm_provider
+                SamsonConfig[str(ctx.user.id)]["OpenAI Model"] = openai_model
+                SamsonConfig[str(ctx.user.id)]["OpenAI Reasoning Effort"] = openai_reasoning_effort
+                SamsonConfig[str(ctx.user.id)]["Gemini Model"] = gemini_model
+                SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"] = gemini_thinking_level
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                    await file.write(json.dumps(SamsonConfig, indent=4))
+                await ctx.followup.send(f"# YOUR PERSONAL LLM CONFIGURATION FOR SAMSON HAS BEEN UPDATED WITH THE FOLLOWING OPTIONS:\n"
+                                        f"- **Your Preferred LLM Provider:** `{llm_provider}`\n"
+                                        f"- **Your Preferred OpenAI Chat Model:** `{openai_model}`\n"
+                                        f"- **The Reasoning Effort For {openai_model}:** `{openai_reasoning_effort}`\n"
+                                        f"- **Your Preferred Gemini Multi-Modal Model:** `{gemini_model}`\n"
+                                        f"- **The Thinking Level For {gemini_model}:** `{gemini_thinking_level}`\n"
+                                        f"# IMPORTANT NOTE\n"
+                                        f"- Whenever you chat with Samson via direct message or mentioned in a public server, Samson will use the LLM model `{openai_model if llm_provider == 'OpenAI' else gemini_model}` from your preferred LLM provider `{llm_provider}`")
+                await DiscordApplicationCommandLog(ctx, "/samson_llm_config", f"Approved/User {ctx.user.name} - ID {ctx.user.id} modified Samson Configuration with options Preferred LLM Provider -> {llm_provider}, Preferred OpenAI Model -> {openai_model} with reasoning effort {openai_reasoning_effort}, Preferred Gemini Model -> {gemini_model} with thinking level {gemini_thinking_level}")
+        else:
+            await ctx.followup.send(f"Error configuring thinking level `{gemini_model}` for Gemini model `{gemini_model}`\n"
+                                    f"The acceptable thinking level options are:\n"
+                                    f"`{LLM_MODEL_INFORMATION[gemini_model]["Reasoning"]}`")
+            await DiscordApplicationCommandLog(ctx, "/samson_llm_config", f"Denied/User {ctx.user.name} - ID {ctx.user.id} modified Samson Configuration with invalid Gemini thinking level '{gemini_thinking_level}' for Gemini model '{gemini_model}'")
+    else:
+        await ctx.followup.send(f"Error configuring reasoning effort `{openai_reasoning_effort}` for OpenAI model `{openai_model}`\n"
+                                 f"The acceptable reasoning effort options are:\n"
+                                 f"`{LLM_MODEL_INFORMATION[openai_model]["Reasoning"]}`")
+        await DiscordApplicationCommandLog(ctx, "/samson_llm_config", f"Denied/User {ctx.user.name} - ID {ctx.user.id} modified Samson Configuration with invalid OpenAI reasoning effort '{openai_reasoning_effort}' for OpenAI model '{openai_model}'")
+
+
+@Samson.tree.command(name="samson", description="Get Information about Knight Samson.")
 async def samson(ctx):
     await ctx.response.defer(ephemeral=True)
-    if not isDMChannel(ctx.channel):
-        if "/samson" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                await ApplicationCommandLogging(ctx.user.name, "/samson\nCommand Status: Approved")
-                await ctx.followup.send(
-                    "I am a knight designed by Sir David Nguyen with ChatGPT and Google Gemini REST API to interact with user through Direct "
-                    "Message or in a Server. I have certain commands ONLY WORK in a SERVER CHANNEL. All commands can "
-                    f"only be used {COMMAND_USAGE} times daily!\n"
-                    "Command List:\n"
-                    "/samson\n"
-                    "/roleplay\n"
-                    "/openai_gpt_chat\n"
-                    "/google_gemini_chat\n"
-                    "/openai_gpt_audio\n"
-                    "/google_gemini_audio\n"
-                    "/clear_last_message\n"
-                    "/clear_all_message\n"
-                    "/clear_user_message\n"
-                    "/direct_message\n"
-                    "/customized_gif_generator\n"
-                    "/clear_samson_dm_messages")
-            else:
-                await ApplicationCommandLogging(ctx.user.name, "/samson\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
-        else:
-            await ApplicationCommandLogging(ctx.user.name, "/samson\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
-    else:
-        await ApplicationCommandLogging(ctx.user.name, "/samson\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+    await ctx.followup.send(
+        "I am a knight designed by Sir David Nguyen with ChatGPT and Google Gemini REST API integration to interact with user through Direct "
+        "Message or in a Server. I have certain application commands that user can invoke, if and only if permitted by my owner! All commands can "
+        f"only be invoked {COMMAND_USAGE} times daily!\n"
+        "Command List:\n"
+        "/samson\n"
+        "/roleplay\n"
+        "/openai_gpt_chat\n"
+        "/google_gemini_chat\n"
+        "/openai_gpt_audio\n"
+        "/google_gemini_audio\n"
+        "/clear_last_message\n"
+        "/clear_all_message\n"
+        "/clear_user_message\n"
+        "/direct_message\n"
+        "/clear_samson_dm_messages\n"
+        "/view_samson_config\n"
+        "/samson_llm_config")
+    await DiscordApplicationCommandLog(ctx, "/samson", "Approved/Samson information was displayed to user!")
 
 
-@Samson.tree.command(
-    name="roleplay",
-    description="Configuring Knight Samson to roleplay a specific personality"
-)
+@Samson.tree.command(name="roleplay", description="Configuring Knight Samson to roleplay a specific personality")
 @app_commands.describe(role="Select a role for Samson to role play")
 async def roleplay(ctx, role: Literal["Medieval", "Futuristic", "Romantic", "Modern Day", "Military", "Horror", "Fitness Coach", "Viking", "Samurai", "Comedian", "Pirate", "Magician", "Caveman"]):
     await ctx.response.defer(ephemeral=True)
-    async with ConfigLock:
+    if "/roleplay" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
         if SamsonConfig[str(ctx.user.id)]["Samson Roleplay"] == role:
             await ctx.followup.send(f"I'm already configured to role play as {role}")
-            await ApplicationCommandLogging(ctx.user.name, f"/roleplay {role}\nCommand Status: Denied/Samson already configured to the selected roleplay!")
+            await DiscordApplicationCommandLog(ctx, "/roleplay", f"Denied/Samson already configured to roleplay as {role} for user!")
         else:
-            SamsonConfig[str(ctx.user.id)]["Samson Roleplay"] = role
-            reply = await gpt_text_and_picture_inputs_only("Introduce yourself", ctx.user.name, "gpt-5.4", INSTRUCTION_LISTS[role])
-            await ctx.followup.send(reply)
-            if SamsonConfig.get(str(ctx.user.id), ""):
-                if SamsonConfig[str(ctx.user.id)].get("Latest Conversation ID", ""):
-                    SamsonConfig[str(ctx.user.id)]["Latest Conversation ID"] = ''
-            await ApplicationCommandLogging(ctx.user.name, f"/roleplay {role}\nCommand Status: Approved")
-        async with aiofiles.open(CONFIGFILEPATH, "w") as file:
-            await file.write(json.dumps(SamsonConfig, indent=4))
-
-
-@Samson.tree.command(
-    name="openai_gpt_chat",
-    description="Interacting with OpenAI GPT chat models"
-)
-@app_commands.describe(message="Input your prompt",
-                       model="Please select the model listed above",
-                       keep_secret="Select Yes if you want the output only visible between you and me!",
-                       file_attachment="(OPTIONAL) Please Upload only PNG, JPG, or PDF files!")
-async def openai_gpt_chat(ctx, message: str,
-                  model: Literal["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-o4-mini"],
-                  keep_secret: Literal["Yes", "No"],
-                  file_attachment: discord.Attachment = None):
-    instruction = INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]
-    if not isDMChannel(ctx.channel):
-        if "/openai_gpt_chat" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                if keep_secret == "Yes":
-                    await ctx.response.defer(ephemeral=True)
-                else:
-                    await ctx.response.defer()
-                if file_attachment is not None:
-                    fileContent = await file_attachment.read()
-                    mime = magic.from_buffer(fileContent, mime=True)
-                    fileExt = mimetypes.guess_extension(mime)
-                    if not fileExt.endswith((".png", ".jpg", ".jpeg", ".pdf")):
-                        await ctx.followup.send("Please upload your file attachments in PNG, JPG, or PDF format!")
-                        await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_chat {message} {model} {keep_secret}\nCommand Status: Denied/Unaccepted File Format!")
-                        return
-                    if fileExt.endswith(".pdf"):
-                        fileContent = [base64.b64encode(fileContent).decode("utf-8"), "PDF"]
-                    else:
-                        fileContent = [base64.b64encode(fileContent).decode("utf-8"), "IMAGE"]
-                    reply = await gpt_text_and_picture_inputs_only(message, ctx.user.name, model, instruction, fileContent)
-                else:
-                    reply = await gpt_text_and_picture_inputs_only(message, ctx.user.name, model, instruction)
-                if len(reply) > 1500:
-                    buffer = BytesIO()
-                    buffer.write(reply.encode('utf-8'))
-                    buffer.seek(0)
-                    replyFile = discord.File(fp=buffer, filename="reply.txt")
-                    await ctx.followup.send("", file=replyFile)
-                else:
-                    await ctx.followup.send(reply)
-                await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_chat {message} {model} {keep_secret}\nCommand Status: Approved")
+            async with ConfigLock:
+                SamsonConfig[str(ctx.user.id)]["Samson Roleplay"] = role
+                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                    await file.write(json.dumps(SamsonConfig, indent=4))
+            if SamsonConfig[str(ctx.user.id)]["Preferred LLM Provider"] == "OpenAI":
+                reply = await gpt_text_and_picture_inputs_only(ctx, "Introduce yourself", SamsonConfig[str(ctx.user.id)]["OpenAI Model"], SamsonConfig[str(ctx.user.id)]["OpenAI Reasoning Effort"], INSTRUCTION_LISTS[role], [], "Public Discord Server")
             else:
-                await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_chat {message} {model} {keep_secret}\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
-        else:
-            await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_chat {message} {model} {keep_secret}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
+                reply = await gemini_text_and_picture_and_audio_only(ctx, {"Text": "Introduce yourself"}, SamsonConfig[str(ctx.user.id)]["Gemini Model"], SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], INSTRUCTION_LISTS[role], "Public Discord Server")
+            await ctx.followup.send(reply)
+            await DiscordApplicationCommandLog(ctx, "/roleplay", f"Approved/Samson is configured to roleplay as {role} for user {ctx.user.name} - ID {ctx.user.id}")
     else:
         await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_chat {message} {model} {keep_secret}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/roleplay", f"Denied/User is banned from using the command!")
 
 
-@Samson.tree.command(
-    name="google_gemini_chat",
-    description="Interacting with Google Gemini chat models"
-)
+@Samson.tree.command(name="openai_gpt_chat", description="Interacting with OpenAI GPT chat models")
 @app_commands.describe(message="Input your prompt",
-                       model="Please select the model listed above",
+                       keep_secret="Select Yes if you want the output only visible between you and me!",
+                       file_attachment="(OPTIONAL) Please Upload only PNG, JPG, or PDF files!")
+@app_commands.guild_only
+async def openai_gpt_chat(ctx, message: str, keep_secret: Literal["Yes", "No"], file_attachment: discord.Attachment | None):
+    if "/openai_gpt_chat" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] < OVERALL_LLM_USAGE_LIMIT:
+            if SamsonConfig[str(ctx.user.id)]["Current LLM Usage"] < WEEKLY_LLM_USAGE_LIMIT:
+                if await CheckingUserCurrentCommandUsage(ctx.user.id):
+                    instruction = INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]
+                    if keep_secret == "Yes":
+                        await ctx.response.defer(ephemeral=True)
+                    else:
+                        await ctx.response.defer()
+                    if file_attachment is not None:
+                        fileContent = await file_attachment.read()
+                        if len(fileContent) > 50000000:
+                            await ctx.followup.send("Your file size exceed 50 MB! OpenAI API can only accepted file below 50 MB for every request!")
+                            await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", "Denied/User uploaded file size exceed 50 MB!")
+                            return
+                        mime = magic.from_buffer(fileContent, mime=True)
+                        fileExt = mimetypes.guess_extension(mime) or ''
+                        if not fileExt.endswith((".png", ".jpg", ".jpeg", ".pdf")):
+                            await ctx.followup.send("Please upload your file attachments in PNG, JPG, or PDF format!")
+                            await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", "Denied/User uploaded unaccepted file format!")
+                            return
+                        base64Content = (await asyncio.to_thread(base64.b64encode, fileContent)).decode("utf-8")
+                        if fileExt.endswith(".pdf"):
+                            fileContent = [base64Content, "PDF"]
+                        else:
+                            fileContent = [base64Content, "IMAGE"]
+                        reply = await gpt_text_and_picture_inputs_only(ctx, message, SamsonConfig[str(ctx.user.id)]["OpenAI Model"], SamsonConfig[str(ctx.user.id)]["OpenAI Reasoning Effort"], instruction, fileContent, "Public Discord Server")
+                    else:
+                        reply = await gpt_text_and_picture_inputs_only(ctx, message, SamsonConfig[str(ctx.user.id)]["OpenAI Model"], SamsonConfig[str(ctx.user.id)]["OpenAI Reasoning Effort"], instruction, [], "Public Discord Server")
+                    if len(reply) > 1500:
+                        replyFile = discord.File(fp=BytesIO(reply.encode('utf-8')), filename="reply.md")
+                        await ctx.followup.send("", file=replyFile)
+                    else:
+                        await ctx.followup.send(reply)
+                    await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", f"Approved/OpenAI model {SamsonConfig[str(ctx.user.id)]["OpenAI Model"]} successfully responded to user prompt!")
+                else:
+                    await ctx.response.defer(ephemeral=True)
+                    await ctx.followup.send(f"You have reached the daily maximum command usage!")
+                    await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", f"Denied/User has reached their daily command usage limit!")
+            else:
+                await ctx.response.defer(ephemeral=True)
+                await ctx.followup.send("You have used up your weekly Samson LLM usage! Please wait for the value to reset on the first day of next week!")
+                await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", f"Denied/User has reached their weekly LLM usage limit!")
+        else:
+            await ctx.response.defer(ephemeral=True)
+            await ctx.followup.send("Samson LLM API usage has reached it limit! Please wait for the value to reset on the first day of next month!")
+            await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", f"Denied/Samson has reached the monthly LLM usage limit!")
+    else:
+        await ctx.response.defer(ephemeral=True)
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/openai_gpt_chat", f"Denied/User is banned from using the command!")
+
+
+@Samson.tree.command(name="google_gemini_chat", description="Interacting with Google Gemini chat models")
+@app_commands.describe(message="Input your prompt",
                        keep_secret="Select Yes if you want the output only visible between you and me!",
                        file_attachment="(OPTIONAL) Please Upload only PNG, JPG, or PDF files!"
 )
-async def google_gemini_chat(ctx, message: str,
-                        model: Literal["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-pro", "gemini-2.5-flash"],
-                        keep_secret: Literal["Yes", "No"],
-                        file_attachment: discord.Attachment = None):
-
-    if not isDMChannel(ctx.channel):
-        if "/google_gemini_chat" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                if keep_secret == "Yes":
-                    await ctx.response.defer(ephemeral=True)
-                else:
-                    await ctx.response.defer()
-                if file_attachment is not None:
-                    fileContent = await file_attachment.read()
-                    mime = magic.from_buffer(fileContent, mime=True)
-                    fileExt = mimetypes.guess_extension(mime)
-                    if not fileExt.endswith((".png", ".jpg", ".jpeg", ".pdf")):
-                        await ctx.followup.send("Please upload your file attachments in PNG, JPG, or PDF format!")
-                        await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_chat {message} {model} {keep_secret}\nCommand Status: Denied/Unaccepted File Format!")
-                        return
-                    filePath = f"./{random.randint(0, 999999)}{fileExt}"
-                    async with aiofiles.open(filePath, "wb") as file:
-                        await file.write(fileContent)
-                    reply = await gemini_text_and_picture_and_audio_only(f"{message}\n{INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]}", ctx.user.name, model, filePath)
-                else:
-                    reply = await gemini_text_and_picture_and_audio_only(f"{message}\n{INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]}", ctx.user.name, model)
-                if len(reply) > 1500:
-                    buffer = BytesIO()
-                    buffer.write(reply.encode('utf-8'))
-                    buffer.seek(0)
-                    replyFile = discord.File(fp=buffer, filename="reply.txt")
-                    await ctx.followup.send("", file=replyFile)
-                else:
-                    await ctx.followup.send(reply)
-                await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_chat {message} {model} {keep_secret}\nCommand Status: Approved")
-            else:
-                await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_chat {message} {model} {keep_secret}\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
-        else:
-            await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_chat {message} {model} {keep_secret}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
-    else:
-        await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_chat {message} {model} {keep_secret}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
-
-
-@Samson.tree.command(
-    name="openai_gpt_audio",
-    description="Interacting with OpenAI GPT audio models"
-)
-@app_commands.describe(message="Input your prompt",
-                       model="Please select the model listed above",
-                       keep_secret="Select Yes if you want the output only visible between you and me!",
-                       input_options="Please select the following options",
-                       file_attachment="(OPTIONAL) Please Upload Only audio with .wav or .mp3 formats"
-                       )
-async def openai_gpt_audio(ctx, message: str,
-                             model: Literal["gpt-audio", "gpt-audio-1.5", "gpt-audio-mini"],
-                             keep_secret: Literal["Yes", "No"],
-                             input_options: Literal["Audio and Prompt Inputs ONLY", "Prompt Input ONLY"],
-                             file_attachment: discord.Attachment = None):
-
-    if not isDMChannel(ctx.channel):
-        if "/openai_gpt_audio" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                if keep_secret == "Yes":
-                    await ctx.response.defer(ephemeral=True)
-                else:
-                    await ctx.response.defer()
-                if input_options.startswith("Audio and Prompt Inputs ONLY"):
-                    if file_attachment is None:
-                        await ctx.followup.send("Please upload your an audio input in WAV or MP3 format!")
-                        await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_audio {message} {model} {keep_secret} {input_options}\nCommand Status: Denied/User did not provide audio input!")
-                        return
+@app_commands.guild_only
+async def google_gemini_chat(ctx, message: str,keep_secret: Literal["Yes", "No"], file_attachment: discord.Attachment | None):
+    if "/google_gemini_chat" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] < OVERALL_LLM_USAGE_LIMIT:
+            if SamsonConfig[str(ctx.user.id)]["Current LLM Usage"] < WEEKLY_LLM_USAGE_LIMIT:
+                if await CheckingUserCurrentCommandUsage(ctx.user.id):
+                    instruction = INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]
+                    if keep_secret == "Yes":
+                        await ctx.response.defer(ephemeral=True)
                     else:
+                        await ctx.response.defer()
+                    if file_attachment is not None:
                         fileContent = await file_attachment.read()
                         mime = magic.from_buffer(fileContent, mime=True)
                         fileExt = mimetypes.guess_extension(mime)
+                        if not fileExt.endswith((".png", ".jpg", ".jpeg", ".pdf")):
+                            await ctx.followup.send("Please upload your file attachments in PNG, JPG, or PDF format!")
+                            await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", "Denied/User uploaded unaccepted file format!")
+                            return
+                        base64Content = (await asyncio.to_thread(base64.b64encode, fileContent)).decode("utf-8")
+                        if fileExt in [".png", ".jpg", ".jpeg"]:
+                            if len(fileContent) > 100000000:
+                                await ctx.followup.send("Your image file size exceed 100 MB! Gemini API can only accepted image file below 100 MB for every request!")
+                                await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", "Denied/User uploaded image file size exceed 100 MB!")
+                                return
+                            userInput = {"IMAGE": [base64Content, f"image/{fileExt.replace('.', '')}", "image"], "Text": message}
+                        else:
+                            if len(fileContent) > 50000000:
+                                await ctx.followup.send("Your PDF file size exceed 50 MB! Gemini API can only accepted PDF file below 50 MB for every request!")
+                                await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", "Denied/User uploaded PDF file size exceed 50 MB!")
+                                return
+                            userInput = {"IMAGE": [base64Content, f"application/pdf", "document"], "Text": message}
+                    else:
+                        userInput = {"Text": message}
+                    reply = await gemini_text_and_picture_and_audio_only(ctx, userInput, SamsonConfig[str(ctx.user.id)]["Gemini Model"], SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, "Public Discord Server")
+                    if len(reply) > 1500:
+                        replyFile = discord.File(fp=BytesIO(reply.encode('utf-8')), filename="reply.md")
+                        await ctx.followup.send("", file=replyFile)
+                    else:
+                        await ctx.followup.send(reply)
+                    await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", f"Approved/Gemini model {SamsonConfig[str(ctx.user.id)]["Gemini Model"]} successfully responded to user prompt!")
+                else:
+                    await ctx.response.defer(ephemeral=True)
+                    await ctx.followup.send(f"You have reached the daily maximum command usage!")
+                    await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", f"Denied/User has reached their daily command usage limit!")
+            else:
+                await ctx.response.defer(ephemeral=True)
+                await ctx.followup.send("You have used up your weekly Samson LLM usage! Please wait for the value to reset on the first day of next week!")
+                await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", f"Denied/User has reached their weekly LLM usage limit!")
+        else:
+            await ctx.response.defer(ephemeral=True)
+            await ctx.followup.send("Samson LLM API usage has reached it limit! Please wait for the value to reset on the first day of next month!")
+            await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", f"Denied/Samson has reached the monthly LLM usage limit!")
+    else:
+        await ctx.response.defer(ephemeral=True)
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", f"Denied/User is banned from using the command!")
+
+
+@Samson.tree.command(name="openai_gpt_audio", description="Interacting with OpenAI GPT audio model")
+@app_commands.describe(
+    keep_secret="Select Yes if you want the output only visible between you and me!",
+    use_cases="Please select the following options",
+    message="(OPTIONAL) Input your prompt",
+    file_attachment="(OPTIONAL) Please Upload Only audio with .wav or .mp3 formats",
+)
+async def openai_gpt_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases: Literal["Audio Input and Audio Response", "Audio Summarization", "Text-to-audio Narration", "Audio Transcription"], file_attachment: discord.Attachment | None, message: str | None):
+    if "/openai_gpt_audio" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] < OVERALL_LLM_USAGE_LIMIT:
+            if SamsonConfig[str(ctx.user.id)]["Current LLM Usage"] < WEEKLY_LLM_USAGE_LIMIT:
+                if await CheckingUserCurrentCommandUsage(ctx.user.id):
+                    instruction = INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]
+                    if str(ctx.channel).startswith("Direct Message"):
+                        channelType = "Private DM"
+                    else:
+                        channelType = "Public Discord Server"
+                    if keep_secret == "Yes":
+                        await ctx.response.defer(ephemeral=True)
+                    else:
+                        await ctx.response.defer()
+                    if use_cases.startswith(("Audio Input and Audio Response", "Audio Summarization", "Audio Transcription")):
+                        if file_attachment is None:
+                            await ctx.followup.send("Please upload an audio input in WAV or MP3 format!")
+                            await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/User provided empty audio!")
+                            return
+                    if use_cases.startswith(("Audio Summarization", "Text-to-audio Narration")):
+                        if message is None:
+                            await ctx.followup.send("Please provide a prompt input!")
+                            await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/User provided empty prompt!")
+                            return
+                    if file_attachment:
+                        fileContent = await file_attachment.read()
+                        if len(fileContent) > 50000000:
+                            await ctx.followup.send("Your file size exceed 50 MB! OpenAI API can only accepted file below 50 MB for every request!")
+                            await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", "Denied/User uploaded file size exceed 50 MB!")
+                            return
+                        mime = magic.from_buffer(fileContent, mime=True)
+                        fileExt = mimetypes.guess_extension(mime) or ""
                         if not fileExt.endswith((".wav", ".mp3")):
                             await ctx.followup.send("Please upload your audio attachment in WAV or MP3 format!")
-                            await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_audio {message} {model} {keep_secret} {input_options}\nCommand Status: Denied/Unaccepted File Format!")
+                            await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/User provided unacceptable audio file format!")
                             return
-                        reply = await gpt_text_and_audio_only([message, base64.b64encode(fileContent).decode("utf-8"), fileExt.replace(".", "")], ctx.user.name, model, INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]], "text-output")
-                        if len(reply) > 1500:
-                            buffer = BytesIO()
-                            buffer.write(reply.encode('utf-8'))
-                            buffer.seek(0)
-                            replyFile = discord.File(fp=buffer, filename="reply.txt")
-                            await ctx.followup.send("", file=replyFile)
                         else:
-                            await ctx.followup.send(reply)
+                            b64AudioData = (await asyncio.to_thread(base64.b64encode, fileContent)).decode('utf-8')
+                    else:
+                        fileExt = ''
+                        b64AudioData = ''
+                    if use_cases in ["Audio Input and Audio Response", "Audio Transcription"]:
+                        userInput = {"Audio Prompt": [b64AudioData, fileExt.replace(".", "")]}
+                    elif use_cases == "Audio Summarization":
+                        userInput = {"Audio Prompt": [b64AudioData, fileExt.replace(".", "")], "Text Prompt": message}
+                    else:
+                        userInput = {"Text Prompt": message}
+                    if use_cases == "Audio Transcription":
+                        model = "gpt-transcribe"
+                    else:
+                        model = "gpt-audio-1.5"
+                    textReply, audioReply = await gpt_text_and_audio_only(ctx, userInput, instruction, use_cases, channelType, model)
+                    if audioReply:
+                        files = [discord.File(fp=BytesIO(base64.b64decode(audioReply)), filename="SamsonResponse.wav")]
+                    else:
+                        files = []
+                    if len(textReply) > 1500:
+                        files.append(discord.File(fp=BytesIO(textReply.encode('utf-8')), filename="SamsonTextResponse.txt"))
+                        await ctx.followup.send("", files=files)
+                    else:
+                        await ctx.followup.send(textReply, files=files)
+                    await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Approved/OpenAI Audio model {model} successfully responded to user prompt!")
                 else:
-                    result = await gpt_text_and_audio_only([message], ctx.user.name, model, INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]], "audio-output")
-                    audioFile = discord.File(fp=BytesIO(base64.b64decode(result)), filename="SamsonResponse.wav")
-                    await ctx.followup.send("", file=audioFile)
-                await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_audio {message} {model} {keep_secret} {input_options}\nCommand Status: Approved")
-            else:
-                await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_audio {message} {model} {keep_secret} {input_options}\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
-        else:
-            await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_audio {message} {model} {keep_secret} {input_options}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
-    else:
-        await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, f"/openai_gpt_audio {message} {model} {keep_secret} {input_options}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
-
-
-@Samson.tree.command(
-    name="google_gemini_audio",
-    description="Interacting with Google Gemini audio models"
-)
-@app_commands.describe(message="Input your prompt",
-                       model="Please select the model listed above",
-                       keep_secret="Select Yes if you want the output only visible between you and me!"
-                       )
-async def google_gemini_audio(ctx, message: str,
-                             model: Literal["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"],
-                             keep_secret: Literal["Yes", "No"]):
-
-    if not isDMChannel(ctx.channel):
-        if "/google_gemini_audio" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                if keep_secret == "Yes":
                     await ctx.response.defer(ephemeral=True)
-                else:
-                    await ctx.response.defer()
-                await gemini_text_and_picture_and_audio_only(message, ctx.user.name, model, audio=True)
-                async with asyncio.Lock():
-                    AudioFile = discord.File(fp="SamsonResponse.wav", filename="SamsonResponse.wav")
-                    await ctx.followup.send("", file=AudioFile)
-                    os.remove(f"SamsonResponse.wav")
-                await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_audio {message} {model} {keep_secret}\nCommand Status: Approved")
+                    await ctx.followup.send(f"You have reached the daily maximum command usage!")
+                    await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/User has reached their daily command usage limit!")
             else:
                 await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_audio {message} {model} {keep_secret}\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
+                await ctx.followup.send("You have used up your weekly Samson LLM usage! Please wait for the value to reset on the first day of next week!")
+                await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/User has reached their weekly LLM usage limit!")
         else:
             await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_audio {message} {model} {keep_secret}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
+            await ctx.followup.send("Samson LLM API usage has reached it limit! Please wait for the value to reset on the first day of next month!")
+            await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/Samson has reached the monthly LLM usage limit!")
     else:
         await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, f"/google_gemini_audio {message} {model} {keep_secret}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/openai_gpt_audio", f"Denied/User is banned from using the command!")
 
 
-@Samson.tree.command(
-    name="clear_last_message",
-    description="Delete the last specified number of messages."
+@Samson.tree.command(name="google_gemini_audio", description="Interacting with Google Gemini audio models")
+@app_commands.describe(
+    keep_secret="Select Yes if you want the output only visible between you and me!",
+    use_cases="Please select the following options",
+    message="(OPTIONAL) Input your prompt",
+    file_attachment="(OPTIONAL) Please Upload Only audio with .wav or .mp3 formats",
 )
+async def google_gemini_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases: Literal["Audio Summarization", "Text-to-audio Narration", "Audio Transcription"], message: str | None, file_attachment: discord.Attachment | None) -> None:
+    if "/google_gemini_audio" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] < OVERALL_LLM_USAGE_LIMIT:
+            if SamsonConfig[str(ctx.user.id)]["Current LLM Usage"] < WEEKLY_LLM_USAGE_LIMIT:
+                if await CheckingUserCurrentCommandUsage(ctx.user.id):
+                    instruction = INSTRUCTION_LISTS[SamsonConfig[str(ctx.user.id)]["Samson Roleplay"]]
+                    if str(ctx.channel).startswith("Direct Message"):
+                        channelType = "Private DM"
+                    else:
+                        channelType = "Public Discord Server"
+                    if keep_secret == "Yes":
+                        await ctx.response.defer(ephemeral=True)
+                    else:
+                        await ctx.response.defer()
+                    if use_cases in ["Audio Summarization", "Audio Transcription"]:
+                        if file_attachment is None:
+                            await ctx.followup.send("Please upload an audio input in WAV or MP3 format!")
+                            await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User provided empty audio!")
+                            return
+                    if use_cases in ["Text-to-audio Narration", "Audio Summarization"]:
+                        if message is None:
+                            await ctx.followup.send("Please provide a prompt input!")
+                            await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User provided empty prompt!")
+                            return
+                    model = "gemini-4-argon" if use_cases == "Audio Summarization" else "gemini-3.8-flash-tts" if use_cases == "Text-to-audio Narration" else "gemini-3.5-transcribe"
+                    if file_attachment:
+                        fileContent = await file_attachment.read()
+                        if len(fileContent) > 100000000:
+                            await ctx.followup.send("Your file size exceed 100 MB! Gemini API can only accepted file below 100 MB for every request!")
+                            await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", "Denied/User uploaded file size exceed 100 MB!")
+                            return
+                        mime = magic.from_buffer(fileContent, mime=True)
+                        fileExt = mimetypes.guess_extension(mime) or ""
+                        if not fileExt.endswith((".wav", ".mp3")):
+                            await ctx.followup.send("Please upload your audio attachment in WAV or MP3 format!")
+                            await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User provided unacceptable audio file format!")
+                            return
+                        else:
+                            fileExt = fileExt.replace('.', '')
+                            b64AudioData = (await asyncio.to_thread(base64.b64encode, fileContent)).decode('utf-8')
+                            if use_cases == "Audio Summarization":
+                                userInput = {"Audio": [b64AudioData, f"audio/{fileExt}", "audio"], "Text": message}
+                            if use_cases == "Audio Transcription":
+                                userInput = {"Audio": [b64AudioData, f"audio/{fileExt}", "audio"]}
+                    if use_cases == "Text-to-audio Narration":
+                        userInput = {"Text": message}
+
+                    replyData = await gemini_text_and_picture_and_audio_only(ctx, userInput, model, SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, channelType, "ctx.user")
+                    if use_cases == "Text-to-audio Narration":
+                        await ctx.followup.send("", file=discord.File(fp=BytesIO(base64.b64decode(replyData)), filename="SamsonResponse.wav"))
+                    else:
+                        if len(replyData) > 1500:
+                            await ctx.followup.send("", file=discord.File(fp=BytesIO(replyData.encode('utf-8')), filename="SamsonResponse.md"))
+                        else:
+                            await ctx.followup.send(replyData)
+                    await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Approved/Gemini Audio model {model} successfully responded to user prompt!")
+                else:
+                    await ctx.response.defer(ephemeral=True)
+                    await ctx.followup.send(f"You have reached the daily maximum command usage!")
+                    await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User has reached their daily command usage limit!")
+            else:
+                await ctx.response.defer(ephemeral=True)
+                await ctx.followup.send("You have used up your weekly Samson LLM usage! Please wait for the value to reset on the first day of next week!")
+                await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User has reached their weekly LLM usage limit!")
+        else:
+            await ctx.response.defer(ephemeral=True)
+            await ctx.followup.send("Samson LLM API usage has reached it limit! Please wait for the value to reset on the first day of next month!")
+            await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/Samson has reached the monthly LLM usage limit!")
+    else:
+        await ctx.response.defer(ephemeral=True)
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User is banned from using the command!")
+
+
+@Samson.tree.command(name="clear_last_message", description="Delete the last specified number of messages in this server channel.")
 @app_commands.describe(messagenum="How many previous message you want to delete?")
+@app_commands.guild_only
 async def clear_last_message(ctx, messagenum: int):
     await ctx.response.defer(ephemeral=True)
-    if not isDMChannel(ctx.channel):
-        if "/clear_last_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                await ctx.channel.purge(limit=messagenum)
-                await ApplicationCommandLogging(ctx.user.name, f"/clear_last_message {messagenum}\nCommand Status: Approved")
-                await ctx.followup.send("COMMAND SUCCESSFULLY EXECUTED!")
-            else:
-                await ApplicationCommandLogging(ctx.user.name, f"/clear_last_message {messagenum}\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
+    if "/clear_last_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if await CheckingUserCurrentCommandUsage(ctx.user.id):
+            await ctx.channel.purge(limit=messagenum)
+            await ctx.followup.send("COMMAND SUCCESSFULLY EXECUTED!")
+            await DiscordApplicationCommandLog(ctx, "/clear_last_message", f"Approved/Samson successfully deleted the last {messagenum} messages from the server channel!")
         else:
-            await ApplicationCommandLogging(ctx.user.name, f"/clear_last_message {messagenum}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
+            await ctx.followup.send(f"You have reached the daily maximum command usage!")
+            await DiscordApplicationCommandLog(ctx, "/clear_last_message", f"Denied/User has reached their daily command usage limit!")
     else:
-        await ApplicationCommandLogging(ctx.user.name, f"/clear_last_message {messagenum}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/clear_last_message", f"Denied/User is banned from using the command!")
 
 
-@Samson.tree.command(
-    name="clear_all_message",
-    description="Delete all messages."
-)
+@Samson.tree.command(name="clear_all_message", description="Delete all messages in this server channel.")
+@app_commands.guild_only
 async def clear_all_message(ctx):
-    if not isDMChannel(ctx.channel):
-        if "/clear_all_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                await ctx.response.defer()
-                async for message in ctx.channel.history():  # Fetch message history
-                    await message.delete()
-                await ApplicationCommandLogging(ctx.user.name, "/clear_all_message\nCommand Status: Approved")
-            else:
-                await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, "/clear_all_message\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
+    if "/clear_all_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if await CheckingUserCurrentCommandUsage(ctx.user.id):
+            await ctx.response.defer()
+            async for message in ctx.channel.history():  # Fetch message history
+                await message.delete()
+            await DiscordApplicationCommandLog(ctx, "/clear_all_message", f"Approved/Samson successfully deleted all past messages from the server channel!")
         else:
             await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/clear_all_message\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
+            await ctx.followup.send(f"You have reached the daily maximum command usage!")
+            await DiscordApplicationCommandLog(ctx, "/clear_all_message", f"Denied/User has reached their daily command usage limit!")
     else:
         await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, "/clear_all_message\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/clear_all_message", f"Denied/User is banned from using the command!")
 
 
-@Samson.tree.command(
-    name="clear_user_message",
-    description="Delete the last specified number of messages originated from the mentioned user."
-)
-@app_commands.describe(
-    user="Mention a user in the server, e.g., @user123",
-    messagenum="How many previous message you want to delete?"
-)
+@Samson.tree.command(name="clear_user_message", description="Delete the last specified number of messages originated from the mentioned user.")
+@app_commands.describe(user="Mention a user in the server, e.g., @user123", messagenum="How many previous message you want to delete?")
+@app_commands.guild_only
 async def clear_user_message(ctx, user: discord.User, messagenum: int):
-    if not isDMChannel(ctx.channel):
-        if "/clear_user_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                await ctx.response.defer()
-                counter = 0
-                async for message in ctx.channel.history():  # Fetch message history
-                    if message.author.name == user.name:
-                        await message.delete()
-                        counter += 1
-                    if counter == messagenum:
-                        break
-                await ctx.followup.send(f"Last {messagenum} messages from {user.name} has been deleted!")
-                await ApplicationCommandLogging(ctx.user.name, f"/clear_user_message {user}\nCommand Status: Approved")
-            else:
-                await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, f"/clear_user_message {user}\nCommand Status: Denied/User reached daily limit usage")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
+    if "/clear_user_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if await CheckingUserCurrentCommandUsage(ctx.user.id):
+            await ctx.response.defer()
+            counter = 0
+            async for message in ctx.channel.history():  # Fetch message history
+                if message.author.name == user.name:
+                    await message.delete()
+                    counter += 1
+                if counter == messagenum:
+                    break
+            await ctx.followup.send(f"Last {messagenum} messages from {user.name} has been deleted!")
+            await DiscordApplicationCommandLog(ctx, "/clear_user_message", f"Approved/Samson successfully deleted the last {messagenum} messages from user {user.name} (ID - {user.id} in the server channel!")
         else:
-            await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/clear_user_message {user}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
+            await ctx.followup.send(f"You have reached the daily maximum command usage!")
+            await DiscordApplicationCommandLog(ctx, "/clear_user_message", f"Denied/User has reached their daily command usage limit!")
     else:
-        await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, f"/clear_user_message {user}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/clear_user_message", f"Denied/User is banned from using the command!")
 
 
-@Samson.tree.command(
-    name="direct_message",
-    description="Tell Knight Samson to be a messenger to send a message to a mentioned user."
-)
-@app_commands.describe(
-    member="Mention a user in the server, e.g., @user123",
-    message="Your message to be delivered by Knight Samson."
-)
+@Samson.tree.command(name="direct_message", description="Tell Knight Samson to be a messenger to send a message to a mentioned user.")
+@app_commands.describe(member="Mention a user in the server, e.g., @user123", message="Your message to be delivered by Knight Samson.")
+@app_commands.guild_only
 async def direct_message(ctx, member: discord.User, message: str):
     await ctx.response.defer(ephemeral=True)
-    if not isDMChannel(ctx.channel):
-        if "/direct_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
+    if "/direct_message" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
+        if await CheckingUserCurrentCommandUsage(ctx.user.id):
+            if member.id != Samson.application_id:
                 try:
-                    await member.send(f"User {ctx.user.name} want me to send you message:\n{message}")
+                    await member.send(f"A Discord User **{ctx.user.name} (ID {ctx.user.id})** want me to send you the following message:\n`{message}`")
                     await ctx.followup.send(f"Message is delivered!")
-                    await ApplicationCommandLogging(ctx.user.name, f"/direct_message {member} {message}\nCommand Status: Approved")
+                    await DiscordApplicationCommandLog(ctx, "/direct_message", f"Approved/Samson successfully sent message '{message}' to Private DM channel with user {member.name} (ID - {member.id})")
                 except discord.Forbidden:
-                    await ApplicationCommandLogging(ctx.user.name, f"/direct_message {member} {message}\nCommand Status: Denied/User disabled DM with Samson")
                     await ctx.followup.send(f"I can't DM {member.name}. User might have DMs disabled.")
+                    await DiscordApplicationCommandLog(ctx, "/direct_message", f"Denied/Error: User might have DMs disabled.")
                 except Exception as e:
-                    await ApplicationCommandLogging(ctx.user.name, f"/direct_message {member} {message}\nCommand Status: Denied/Error {e}")
                     await ctx.followup.send(f"An error occurred: {e}")
+                    await DiscordApplicationCommandLog(ctx, "/direct_message", f"Denied/Error: {e}")
             else:
-                await ApplicationCommandLogging(ctx.user.name, f"/direct_message {member} {message}\nCommand Status: Denied/User reached daily usage limit")
-                await ctx.followup.send(f"You have reached the daily maximum command usage!")
+                await DiscordApplicationCommandLog(ctx, "/direct_message", f"Denied/TSamson cannot send DM message to itself!")
+                await ctx.followup.send(f"Samson cannot send DM message to itself!")
         else:
-            await ApplicationCommandLogging(ctx.user.name, f"/direct_message {member} {message}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
+            await ctx.followup.send(f"You have reached the daily maximum command usage!")
+            await DiscordApplicationCommandLog(ctx, "/direct_message", f"Denied/User has reached their daily command usage limit!")
     else:
-        await ApplicationCommandLogging(ctx.user.name, f"/direct_message {member} {message}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
+        await ctx.followup.send("You are banned from using this application command by my owner!")
+        await DiscordApplicationCommandLog(ctx, "/direct_message", f"Denied/User is banned from using the command!")
 
 
-@Samson.tree.command(
-    name="customized_gif_generator",
-    description="Creating gif from the gif frames in a zip file. The zip uncompressed size must be <= 1GB"
-)
-@app_commands.describe(
-    zip_file="Please make sure the gif frames in the zip file is in PNG formats frame1.png, frame2.png, ..etc..",
-    gif_name="Give a cool name for your gif",
-    frame_rate="Provide the frame rate for your gif in millisecond"
-)
-async def customized_gif_generator(ctx, zip_file: discord.Attachment, gif_name: str, frame_rate: int):
-    gif_name = gif_name.replace(' ', '').replace('.', '').replace('/', '')
-    if gif_name == "":
-        gif_name = "YourGif"
-    def SafePngExtraction(zippath, gifdirectory):
-        uncompressedSize = os.path.getsize(zippath)
-        with zipfile.ZipFile(zippath, 'r') as zipRef:
-            for entry in zipRef.infolist():
-                DestinationPath = os.path.abspath(os.path.join(gifdirectory, entry.filename))
-                if not DestinationPath.startswith(os.path.abspath(gifdirectory)):
-                    shutil.rmtree(gifdirectory)
-                    return "Error 1"
-                if DestinationPath.endswith(".png") and not os.path.basename(DestinationPath).startswith("._"):
-                    try:
-                        with zipRef.open(entry, 'r') as source:
-                            if source is None:
-                                continue
-                            fileData = b''
-                            while True:
-                                Datachunk = source.read(10 ** 6)
-                                if not Datachunk:
-                                    break
-                                fileData += Datachunk
-                                uncompressedSize += len(Datachunk)
-                                if uncompressedSize >= 10 ** 9:
-                                    shutil.rmtree(gifdirectory)
-                                    return f"Error 2:{uncompressedSize}"
-                            with open(DestinationPath, 'wb') as f:
-                                f.write(fileData)
-                    except TypeError:
-                        pass
-        os.remove(zippath)
-        if os.listdir(gifdirectory):
-            GifFrames = []
-            for dirpath, _, filenames in os.walk(gifdirectory):
-                for filename in filenames:
-                    framepath = os.path.join(dirpath, filename)
-                    GifFrames.append(framepath)
-            GifFrames.sort()
-            NewResizeFrames = []
-            for frame in GifFrames:
-                img = Image.open(frame)
-                img = img.convert("RGBA")
-                resized = img.resize(size=(int(img.width * 0.15), int(img.height * 0.15)))
-                NewResizeFrames.append(resized)
-
-            NewResizeFrames[0].save(
-                f'{gifdirectory}/{gif_name}.gif',
-                save_all=True,
-                append_images=NewResizeFrames[1:],
-                optimize=True,
-                duration=frame_rate,
-                loop=0,
-                disposal=2
-            )
-            return "Success"
-        else:
-            shutil.rmtree(gifdirectory)
-            return "Error 3"
-
-
-    if not isDMChannel(ctx.channel):
-        if "/customized_gif_generator" not in SamsonConfig[str(ctx.user.id)]["Banned Application Commands"]:
-            if await CheckingUserCurrentCommandUsage(ctx.user.id):
-                await ctx.response.defer()
-                zipContent = await zip_file.read()
-                if zipContent.startswith(b'PK\x03\x04'):
-                    GifDirectory = str(random.randint(0, 9999))
-                    os.mkdir(GifDirectory)
-                    zipPath = f"./{GifDirectory}/{str(random.randint(0, 9999))}"
-                    async with aiofiles.open(zipPath, "wb") as data:
-                        await data.write(zipContent)
-                    statusCode = await asyncio.to_thread(SafePngExtraction, zipPath, GifDirectory)
-                    if statusCode.startswith("Error 1"):
-                        await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/Zip Attachment can cause ../ attack")
-                        await ctx.followup.send("Your zip file contains uncompressed content hinted directory transversal attack!")
-                    elif statusCode.startswith("Error 2"):
-                        await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/Zip Attachment uncompressed size exceeds 1GB")
-                        await ctx.followup.send(f"Your zip file uncompressed size of {statusCode.split(':')[-1]} bytes exceeds 1GB")
-                    elif statusCode.startswith("Error 3"):
-                        await ctx.followup.send(f"There is no PNG frames in the zip file!")
-                        await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/Zip Attachment does not have any PNG frames!")
-                    else:
-                        GifFile = discord.File(fp=f'{GifDirectory}/{gif_name}.gif', filename=f"{gif_name}.gif")
-                        await ctx.followup.send(f"Please NOTE that the accuracy of the generated gif is depend on how you "
-                                                f"organize the gif frames by names before you compressed them into a zip file",
-                                                file=GifFile)
-                        await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Approved")
-                        shutil.rmtree(GifDirectory)
-                else:
-                    await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/Attachment not a zip file!")
-                    await ctx.followup.send("Please upload a zip file only!")
-            else:
-                await ctx.response.defer(ephemeral=True)
-                await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/User reached daily usage limit")
-                await ctx.followup.send("You have reached the daily maximum command usage!")
-        else:
-            await ctx.response.defer(ephemeral=True)
-            await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/User is banned from using this application command")
-            await ctx.followup.send("You are banned from using this application command by my owner!")
-    else:
-        await ctx.response.defer(ephemeral=True)
-        await ApplicationCommandLogging(ctx.user.name, f"/customized_gif_generator {zip_file.url}\nCommand Status: Denied/Command runs in DM channel")
-        await ctx.followup.send("I can only execute command in a Server channel, not Direct Message!!!")
-
-
-@Samson.tree.command(
-    name="clear_samson_dm_messages",
-    description="Delete all direct messages sent by Knight Samson to you"
-)
+@Samson.tree.command(name="clear_samson_dm_messages", description="Delete all direct messages sent by Knight Samson to you")
 async def clear_samson_dm_messages(ctx):
     await ctx.response.defer(ephemeral=True)
     async for message in ctx.user.history():
         if message.author == Samson.user:
             await message.delete()
-    await ApplicationCommandLogging(ctx.user.name, f"/clear_samson_dm_messages\nCommand Status: Approved")
-    await ctx.followup.send("All DM messages by me have been deleted.")
+    await DiscordApplicationCommandLog(ctx, "/clear_samson_dm_messages", f"Approved/Samson successfully deleted all past messages sent to user Private DM channel!")
+    await ctx.followup.send("All DM messages sent by me have been deleted.")
 
 
 @Samson.event
 async def on_member_join(member):
-    if not SamsonConfig.get(str(member.id)):
-        async with ConfigLock:
-            SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": [], "Latest Conversation ID": ""}
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
+    async with ConfigLock:
+        if not SamsonConfig.get(str(member.id), None):
+            SamsonConfig[str(member.id)] = {"Current command usage limit": COMMAND_USAGE, "Samson Roleplay": "Medieval", "Banned Application Commands": [], "OpenAI Model": DEFAULT_GPT_MODEL, "OpenAI Reasoning Effort": "medium", "Gemini Model": DEFAULT_GEMINI_MODEL, "Gemini Reasoning Effort": "medium", "Latest OpenAI Conversation ID": {"Medieval": "", "Futuristic": "", "Romantic": "", "Modern Day": "", "Military": "", "Horror": "", "Fitness Coach": "", "Viking": "", "Samurai": "", "Comedian": "", "Pirate": "", "Magician": "", "Caveman": ""}, "Latest Gemini Conversation ID": {"Medieval": "", "Futuristic": "", "Romantic": "", "Modern Day": "", "Military": "", "Horror": "", "Fitness Coach": "", "Viking": "", "Samurai": "", "Comedian": "", "Pirate": "", "Magician": "", "Caveman": ""}, "Preferred LLM Provider": DEFAULT_LLM_PROVIDER, "Current LLM Usage": 0}
+            print(f"Adding user ID: {member.id} to Samson Configuration File")
+            await TaskLogging(f"# {time.ctime(time.time())}\n\n---\n\n"
+                              f"## New Users Added To Samson Configuration File\n"
+                              f"- New User `{member.name}` **(ID {member.id})** From Mutual Server `{member.guild.name}` **(ID {member.guild.id})** was `ADDED` to Samson Configuration File!\n\n---\n\n")
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                 await file.write(json.dumps(SamsonConfig, indent=4))
-            print(f"Adding user: {member.name} - ID: {member.id} from server: {member.guild.name} - ID: {member.guild.id} to Samson Configuration File")
-            await TaskLogging(f"Adding user {member.name} - ID: {member.id} to Samson Configuration File", "Success")
-    guild = member.guild
-    channel = guild.system_channel or guild.text_channels[0]
-    if channel:
-        try:
-            await channel.send(f"Greeting {member.mention}")
-        except Exception:
-            pass
 
 
 @Samson.event
 async def on_member_remove(member):
-    removeMember = True
-    for guild in Samson.guilds:
-        for m in guild.members:
-            if member.id == m.id:
-                removeMember = False
-                break
-    if removeMember:
-        async with ConfigLock:
-            del SamsonConfig[str(member.id)]
-            async with aiofiles.open(CONFIGFILEPATH, "w") as file:
+    async with ConfigLock:
+        if SamsonConfig.get(str(member.id), None):
+            currentExistingMemberIDStillHaveMutualServer = {str(member.id): False}
+            for guild in Samson.guilds:
+                for m in guild.members:
+                    if m.id == member.id:
+                        currentExistingMemberIDStillHaveMutualServer[str(member.id)] = True
+                        break
+            if not currentExistingMemberIDStillHaveMutualServer[str(member.id)]:
+                SamsonConfig.pop(str(member.id), None)
+                print(f"Removing user ID: {member.id} from Samson Configuration File!")
+                await TaskLogging(f"# {time.ctime(time.time())}\n\n---\n\n"
+                                  f"## Previous Users Removed From Samson Configuration File\n"
+                                  f"- Samson No Longer Shared Any Mutual Server With User ID `{member.id}` - User is now removed from Samson Configuration File!\n\n---\n\n")
+            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                 await file.write(json.dumps(SamsonConfig, indent=4))
-            print(f"Removing user: {member.name} - ID: {member.id} from server: {member.guild.name} - ID: {member.guild.id} to Samson Configuration File")
-            await TaskLogging(f"Adding user {member.name} - ID: {member.id} to Samson Configuration File", "Success")
-    guild = member.guild
-    channel = guild.system_channel or guild.text_channels[0]
-    if channel:
-        try:
-            await channel.send(f"We will miss {member.mention}!")
-        except Exception:
-            pass
 
 
 @Samson.event
@@ -1704,20 +1685,22 @@ async def on_message(message):
     # Ignore messages from the bots
     if message.author.id == Samson.user.id:
         return
-    chatWithSamson = False
-    if isDMChannel(message.channel):
-        chatWithSamson = True
-    elif Samson.user.mentioned_in(message):
-            chatWithSamson = True
-    if chatWithSamson:
-        reply = await gpt_text_interactive_chat(message.content.replace(Samson.user.mention, ""), [message.author.id, message.author.name], INSTRUCTION_LISTS[SamsonConfig[str(message.author.id)]["Samson Roleplay"]])
-        if len(reply) > 1500:
-            buffer = BytesIO()
-            buffer.write(reply.encode('utf-8'))
-            buffer.seek(0)
-            replyFile = discord.File(fp=buffer, filename="reply.txt")
-            await message.reply("", file=replyFile)
-        else:
-            await message.reply(reply)
 
-Samson.run(DISCORDAPI)
+    if str(message.channel).startswith("Direct Message") or Samson.user.mentioned_in(message):
+        if SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] < OVERALL_LLM_USAGE_LIMIT:
+            if SamsonConfig[str(message.author.id)]["Current LLM Usage"] < WEEKLY_LLM_USAGE_LIMIT:
+                if SamsonConfig[str(message.author.id)]["Preferred LLM Provider"] == "OpenAI":
+                    reply = await gpt_text_and_picture_inputs_only(message, message.content, SamsonConfig[str(message.author.id)]["OpenAI Model"], SamsonConfig[str(message.author.id)]["OpenAI Reasoning Effort"], INSTRUCTION_LISTS[SamsonConfig[str(message.author.id)]["Samson Roleplay"]], [], "Private DM")
+                else:
+                    reply = await gemini_text_and_picture_and_audio_only(message, {"Text": message.content},  SamsonConfig[str(message.author.id)]["Gemini Model"], SamsonConfig[str(message.author.id)]["Gemini Reasoning Effort"], INSTRUCTION_LISTS[SamsonConfig[str(message.author.id)]["Samson Roleplay"]], "Private DM")
+                if len(reply) > 1500:
+                    replyFile = discord.File(fp=BytesIO(reply.encode('utf-8')), filename="SamsonResponse.md")
+                    await message.reply("", file=replyFile)
+                else:
+                    await message.reply(reply)
+            else:
+                await message.reply("You have used up your weekly Samson LLM usage! Please wait for the value to reset on the first day of next week!")
+        else:
+            await message.reply("Samson LLM API usage has reached it limit! Please wait for the value to reset on the first day of next month!")
+
+Samson.run(DISCORD_API)

@@ -731,7 +731,7 @@ async def gemini_text_and_picture_and_audio_only(ctx, userInput: dict, model: st
             response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": ftype, "data": b64Data, "mime_type": fileExt}])
             finalResponse = response.output_text or 'gemini-3.5-transcribe generate empty transcription'
         else:
-            response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": "user_input", "content": [{"type": "text", "text": textPrompt, "annotations": [{"type": "speech_metadata", "style": instructions}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": "Algenib"}]}, system_instruction=instructions)
+            response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": "user_input", "content": [{"type": "text", "text": textPrompt, "annotations": [{"type": "speech_metadata", "style": instructions}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": "Algenib"}]})
             finalResponse = response.output_audio.data or 'No audio data was generated!'
         totalCost = await calculateUsageCost(model, response)
         await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt, finalResponse,  channelType, fileAttachment)
@@ -1520,7 +1520,10 @@ async def google_gemini_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases:
 
                     replyData = await gemini_text_and_picture_and_audio_only(ctx, userInput, model, SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, channelType)
                     if use_cases == "Text-to-audio Narration":
-                        await ctx.followup.send("", file=discord.File(fp=BytesIO(base64.b64decode(replyData)), filename="SamsonResponse.wav"))
+                        try:
+                            await ctx.followup.send("", file=discord.File(fp=BytesIO(base64.b64decode(replyData)), filename="SamsonResponse.wav"))
+                        except Exception:
+                            await ctx.followup.send(replyData)
                     else:
                         if len(replyData) > 1500:
                             await ctx.followup.send("", file=discord.File(fp=BytesIO(replyData.encode('utf-8')), filename="SamsonResponse.md"))

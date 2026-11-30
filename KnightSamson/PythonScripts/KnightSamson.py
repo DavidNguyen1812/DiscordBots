@@ -1495,6 +1495,7 @@ async def google_gemini_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases:
                             await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User provided empty prompt!")
                             return
                     model = "gemini-4-argon" if use_cases == "Audio Summarization" else "gemini-3.8-flash-tts" if use_cases == "Text-to-audio Narration" else "gemini-3.5-transcribe"
+                    userInput = {}
                     if file_attachment:
                         fileContent = await file_attachment.read()
                         if len(fileContent) > 100000000:
@@ -1517,7 +1518,7 @@ async def google_gemini_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases:
                     if use_cases == "Text-to-audio Narration":
                         userInput = {"Text": message}
 
-                    replyData = await gemini_text_and_picture_and_audio_only(ctx, userInput, model, SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, channelType, "ctx.user")
+                    replyData = await gemini_text_and_picture_and_audio_only(ctx, userInput, model, SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, channelType)
                     if use_cases == "Text-to-audio Narration":
                         await ctx.followup.send("", file=discord.File(fp=BytesIO(base64.b64decode(replyData)), filename="SamsonResponse.wav"))
                     else:

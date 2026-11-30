@@ -1,20 +1,46 @@
+# SAMPLE ONLY: PLEASE OVERWRITE THIS WHOLE FILE AS AN EMPTY DICTIONARY!
 {
-    "UserDiscordUserID1": {
+    "Bot Application ID": {
+        "Current LLM Usage": 0.0044599999999999996
+    },
+    "User ID 1": {
         "Current command usage limit": 7,
         "Samson Roleplay": "Medieval",
         "Banned Application Commands": [],
-        "Latest Conversation ID": "resp_1234567890" 
+        "OpenAI Model": "gpt-5.6-luna",
+        "OpenAI Reasoning Effort": "medium",
+        "Gemini Model": "gemini-3.8-flash",
+        "Gemini Reasoning Effort": "medium",
+        "Latest OpenAI Conversation ID": {
+            "Medieval": "",
+            "Futuristic": "",
+            "Romantic": "",
+            "Modern Day": "",
+            "Military": "",
+            "Horror": "",
+            "Fitness Coach": "",
+            "Viking": "",
+            "Samurai": "",
+            "Comedian": "",
+            "Pirate": "",
+            "Magician": "",
+            "Caveman": ""
+        },
+        "Latest Gemini Conversation ID": {
+            "Medieval": "",
+            "Futuristic": "",
+            "Romantic": "",
+            "Modern Day": "",
+            "Military": "",
+            "Horror": "",
+            "Fitness Coach": "",
+            "Viking": "",
+            "Samurai": "",
+            "Comedian": "",
+            "Pirate": "",
+            "Magician": "",
+            "Caveman": ""
+        },
+        "Preferred LLM Provider": "Google Gemini",
+        "Current LLM Usage": 0
     },
-    "UserDiscordUserID2": {
-        "Current command usage limit": 7,
-        "Samson Roleplay": "Samurai",
-        "Banned Application Commands": ["/clear_last_message"],
-        "Latest Conversation ID": "resp_24351vaeeve" 
-    },
-    "UserDiscordUserID3": {
-        "Current command usage limit": 7,
-        "Samson Roleplay": "Viking",
-        "Banned Application Commands": ["/openai_gpt_chat"],
-        "Latest Converstaion ID": "resp_25eave3b"
-    }
-}

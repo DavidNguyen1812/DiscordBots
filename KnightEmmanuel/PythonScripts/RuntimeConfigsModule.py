@@ -135,7 +135,6 @@ LogLock = asyncio.Lock()
 PendingReviewLock = asyncio.Lock()
 YearlyCSVLock = asyncio.Lock()
 MonthlyCSVLock = asyncio.Lock()
-CheckServerExistLock = asyncio.Lock()
 HashScanLocksGuard = asyncio.Lock()
 HashScanLocks = {} # Share an in-flight file scan result by SHA-512; duplicate attachments never create a second disk copy.
 

@@ -239,7 +239,6 @@ async def on_member_remove(member):
                 del configuration[str(serverID)]
                 print(f"Removed server ID {serverID} from Emmanuel Configuration!\n\n")
         else:
-            await asyncio.sleep(1)
             print(f"Member {member.name} ID {member.id} left server {member.guild.name} ID {member.guild.id}\n\n")
             await checkServerExistInConfigFile(str(serverID))
             memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")

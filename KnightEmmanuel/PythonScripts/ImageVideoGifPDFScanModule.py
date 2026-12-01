@@ -1,6 +1,5 @@
 import asyncio,os, io, base64, aiofiles, uuid, math, openai, cv2, subprocess, hashlib
 
-from asgiref import timeout
 from nudenet import NudeDetector
 from pypdf import PdfReader, PdfWriter
 from PIL import Image
@@ -429,7 +428,7 @@ async def ScanningMedia(mediaExt: str, mediaPath: str, logMessage: str) -> tuple
                         print(f"Nudenet detected NSFW content at video Frame {frameNum}")
                         cap.release()
                         logMessage += f"\t\t+ **Frame Flagged NSFW By Pre-Trained NSFW model Nudenet!**\n"
-                        await AddingNewNSFWData(HashedFramePath, "NSFW Video - Pre-trained NSFW model Nudenet detected NSFW element in the video frame!")
+                        await AddingNewNSFWData(HashedFramePath, "NSFW Video - Pre-trained NSFW model Nudenet detected NSFW element in the video frame!", "Universal")
                         return True, f"NSFW Video - Pre-trained NSFW model Nudenet detected NSFW element in video frame {frameNum}", logMessage
                     await AddingNewCleanData(HashedFramePath, "Video frame passed Nudenet scan as cleaned!")
                     logMessage += f"\t\t+ **Frame Passed Pre-Trained NSFW model Nudenet Scanned As CLEAN!**\n"

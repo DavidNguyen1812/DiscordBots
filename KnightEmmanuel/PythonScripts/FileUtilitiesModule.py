@@ -211,30 +211,32 @@ async def writingScanLog(logData: str) -> None:
             await txtFile.write(logData)
 
 
-async def AddingNewCleanData(Hash: str, Reason: str) -> None:
+async def AddingNewCleanData(Hash: str, Reason: str, universalOrServerScoped: str) -> None:
     """
     Description: Adding new SHA512 hash to Emmanuel clean data JSON file and the reason
     :param Hash: SHA512 hash to be added
     :param Reason: Reason why the hash was added to the clean content
+    :param universalOrServerScoped: Is the hash to be added to universal or server scope section?
     :return: None
     """
     async with CleanDataLock:
-        CLEANData[Hash] = Reason
+        CLEANData[universalOrServerScoped][Hash] = Reason
         print(f"SHA-512 {Hash} passed the check, Adding to clean data...")
         async with aiofiles.open(CLEAN_JSON_DB, "w") as JSONFile:
             await JSONFile.write(json.dumps(CLEANData, indent=4))
         print(f"Clean data updated!")
 
 
-async def AddingNewNSFWData(Hash: str, Reason: str) -> None:
+async def AddingNewNSFWData(Hash: str, Reason: str, universalOrServerScoped: str) -> None:
     """
     Description: Adding new SHA512 hash to Emmanuel NSFW data JSON file and the reason
     :param Hash: SHA512 hash to be added
     :param Reason: Reason why the hash was added to the NSFW content
+    :param universalOrServerScoped: Is the hash to be added to universal or server scope section?
     :return: None
     """
     async with NSFWDataLock:
-        NSFWData[Hash] = Reason
+        NSFWData[universalOrServerScoped][Hash] = Reason
         print(f"SHA-512 {Hash} was flagged NSFW, adding to NSFW data...")
         async with aiofiles.open(NSFW_JSON_DB, "w") as JSONFile:
             await JSONFile.write(json.dumps(NSFWData, indent=4))
@@ -247,7 +249,7 @@ async def checkServerExistInConfigFile(serverID: str) -> None:
     :param serverID: The server ID to be checked
     :return: Nothing is returned. If the server ID does not exist in the configuration file, then it will be automatically created with all the default values.
     """
-    async with CheckServerExistLock:
+    async with ConfigLock:
         if configuration.get(serverID, None) is None:
             configuration[serverID] = {}
             configuration[serverID]["Uncensored-members"] = WHITE_LIST_MEMBERS
@@ -258,10 +260,19 @@ async def checkServerExistInConfigFile(serverID: str) -> None:
                 if member.id not in WHITE_LIST_MEMBERS:
                     members[str(member.id)] = DAILY_UNCENSOR_LIMIT
             configuration[serverID]["User-Uncensor-Limit"] = members
-            async with ConfigLock:
-                async with aiofiles.open(EMMANUEL_CONFIG, "w") as file:
-                    await file.write(json.dumps(configuration, indent=4))
+            async with aiofiles.open(EMMANUEL_CONFIG, "w") as file:
+                await file.write(json.dumps(configuration, indent=4))
             print(f"New server ID {serverID} added to config file!\n\n")
+    async with CleanDataLock:
+        if not CLEANData.get(serverID, None):
+            CLEANData[serverID] = {}
+            async with aiofiles.open(CLEAN_JSON_DB, "w") as file:
+                await file.write(json.dumps(CLEANData, indent=4))
+    async with NSFWDataLock:
+        if not NSFWData.get(serverID, None):
+            NSFWData[serverID] = {}
+            async with aiofiles.open(NSFW_JSON_DB, "w") as file:
+                await file.write(json.dumps(NSFWData, indent=4))
 
 
 async def hashAttachmentWithoutDownload(attachmentUrl: str, urlName: str) -> tuple[str, str, int, bytes | None, bool]:

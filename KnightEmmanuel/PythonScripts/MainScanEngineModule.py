@@ -638,10 +638,10 @@ async def EmmanuelScan(message: discord.message.Message, isEdit:bool=False, befo
                                                             f"- **FILE FORMAT:** `{needManualReviewContent.get("File Format")}`\n"
                                                             f"- **FILE HASH:** `{needManualReviewContent.get("File Hash")}`\n"
                                                             f"- **FILE SIZE:** `{needManualReviewContent.get("File Size")}`\n")
-                                            PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("File Hash")] = [str(message.guild.id)]
+                                            PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("File Hash")] = [str(message.guild.id), time.time() + PENDING_REVIEW_HASHES_DURATION]
                                             note = f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `FILE HASH` value to update Emmanuel scan database after review!"
                                         else:
-                                            PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("URL Hash")] = [str(message.guild.id), needManualReviewContent.get("URL Content Hash")]
+                                            PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("URL Hash")] = [str(message.guild.id), needManualReviewContent.get("URL Content Hash"), time.time() + PENDING_REVIEW_HASHES_DURATION]
                                             note = f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `ATTACHMENT URL HASH` value to update Emmanuel scan database after review!"
                                         sendMessage += f"- **REASON:** `{needManualReviewContent.get("Reason")}`\n{note}"
                                         try:
@@ -654,7 +654,7 @@ async def EmmanuelScan(message: discord.message.Message, isEdit:bool=False, befo
                                                     os.remove(needManualReviewContent.get(path, ''))
                                 else:
                                     _, reason, url_hash, url_content_hash = result.reason.split("::")
-                                    PENDING_MANUAL_REVIEW_CONTENT[url_hash] = [str(message.guild.id), url_content_hash]
+                                    PENDING_MANUAL_REVIEW_CONTENT[url_hash] = [str(message.guild.id), url_content_hash, time.time() + PENDING_REVIEW_HASHES_DURATION]
                                     sendMessage = (f"# NEED MANUAL REVIEW\n"
                                                    f"- **ATTACHMENT URL:** `{result.url}`\n"
                                                    f"- **FROM SERVER CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"

@@ -18,26 +18,28 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
         UrlScanStartTime = time.perf_counter()
         logMessage = (f"- **URL:** `{url}`\n"
                       f"- **URL SHA-512 Hash:** `{url_sha512_hash}`\n")
-         
+
         isArchive = False
         try:
             async with hashedScanLock("url:" + url_sha512_hash):
 
                 """Checking URL SHA-512 hash"""
-                AlreadyInCleanDB = CLEANData.get(url_sha512_hash, '')
-                if AlreadyInCleanDB:
+                AlreadyInCleanDB = CLEANData["Universal"].get(url_sha512_hash, None)
+                AlreadyInCleanServerScopedDB = CLEANData[str(message.guild.id)].get(url_sha512_hash, None)
+                if AlreadyInCleanDB or AlreadyInCleanServerScopedDB:
                     print("The URL already passed the check as clean!")
                     logMessage += (f"- **Scan Result:** `CLEAN`\n"
-                                   f"- **Reason:** `URL hash is in Emmanuel clean record! - {AlreadyInCleanDB}`\n")
+                                   f"- **Reason:** `URL hash is in Emmanuel clean record! - {AlreadyInCleanDB or AlreadyInCleanServerScopedDB}`\n")
                     ScanResult = AttachmentURLScanResult(url, "", 0, "CLEAN", "", logMessage)
                     raise TerminateURLScan
 
-                AlreadyInNSFWDB = NSFWData.get(url_sha512_hash, '')
-                if AlreadyInNSFWDB:
+                AlreadyInNSFWDB = NSFWData["Universal"].get(url_sha512_hash, None)
+                AlreadyInNSFWServerScopedDB = NSFWData[str(message.guild.id)].get(url_sha512_hash, None)
+                if AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB:
                     print("The URL already flagged NSFW! Terminating Scan Process...")
                     logMessage += (f"- **Scan Result:** `NSFW`\n"
-                                   f"- **Reason:** `URL hash is in Emmanuel NSFW record! - {AlreadyInNSFWDB}`\n")
-                    ScanResult = AttachmentURLScanResult(url, "DOES NOT CHECK", 0, "NSFW", f"{AlreadyInNSFWDB}", logMessage)
+                                   f"- **Reason:** `URL hash is in Emmanuel NSFW record! - {AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB}`\n")
+                    ScanResult = AttachmentURLScanResult(url, "DOES NOT CHECK", 0, "NSFW", f"{AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB}", logMessage)
                     raise TerminateURLScan
 
                 """Checking hinted NSFW keyword in URL string"""
@@ -47,7 +49,7 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                     logMessage += (f"- **Scan Result:** `NSFW`\n"
                                    f"- **Reason:** `URL string contains NSFW keywords - {scanResultDetails}`\n")
                     ScanResult = AttachmentURLScanResult(url, "DOES NOT CHECK", 0, "NSFW", f"URL string contains NSFW keywords - {scanResultDetails}", logMessage)
-                    await AddingNewNSFWData(url_sha512_hash, f"URL string contains NSFW keywords - {scanResultDetails}")
+                    await AddingNewNSFWData(url_sha512_hash, f"URL string contains NSFW keywords - {scanResultDetails}", "Universal")
                     raise TerminateURLScan
                 print("No hinted NSFW words in URL string!\nBegin fingerprinting the URL bytes content...")
 
@@ -89,22 +91,24 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
 
                     """Checking URL Content SHA-512 hash"""
                     print(f"Checking URL Content SHA-512 Hash against Emmanuel scan database...")
-                    AlreadyInCleanDB = CLEANData.get(UrlContentHashed, '')
-                    if AlreadyInCleanDB:
+                    AlreadyInCleanDB = CLEANData["Universal"].get(UrlContentHashed, None)
+                    AlreadyInCleanServerScopedDB = CLEANData[str(message.guild.id)].get(UrlContentHashed, None)
+                    if AlreadyInCleanDB or AlreadyInCleanServerScopedDB:
                         print("The URL content already passed the check as clean!")
                         logMessage += (f"- **Scan Result:** `CLEAN`\n"
-                                       f"- **Reason:** `The URL content already passed the check as clean! - {AlreadyInCleanDB}`\n")
+                                       f"- **Reason:** `The URL content already passed the check as clean! - {AlreadyInCleanDB or AlreadyInCleanServerScopedDB}`\n")
                         ScanResult = AttachmentURLScanResult("", "", 0, "CLEAN", "", logMessage)
-                        await AddingNewCleanData(url_sha512_hash, AlreadyInCleanDB)
+                        await AddingNewCleanData(url_sha512_hash, AlreadyInCleanDB or AlreadyInCleanServerScopedDB, "Universal" if AlreadyInCleanDB else str(message.guild.id))
                         raise TerminateURLScan
 
-                    AlreadyInNSFWDB = NSFWData.get(UrlContentHashed, '')
-                    if UrlContentHashed in   AlreadyInNSFWDB:
+                    AlreadyInNSFWDB = NSFWData["Universal"].get(UrlContentHashed, None)
+                    AlreadyInNSFWServerScopedDB = NSFWData[str(message.guild.id)].get(UrlContentHashed, None)
+                    if AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB:
                         print("The URL content already flagged NSFW! Terminating Scan Process!")
                         logMessage += (f"- **Scan Result:** `NSFW`\n"
-                                       f"- **Reason:** `The URL content already flagged NSFW! - {AlreadyInNSFWDB}`\n")
-                        ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "NSFW", AlreadyInNSFWDB, logMessage)
-                        await AddingNewNSFWData(url_sha512_hash, AlreadyInNSFWDB)
+                                       f"- **Reason:** `The URL content already flagged NSFW! - {AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB}`\n")
+                        ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "NSFW", AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB, logMessage)
+                        await AddingNewNSFWData(url_sha512_hash, AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB, 'Universal' if AlreadyInNSFWDB else str(message.guild.id))
                         raise TerminateURLScan
 
                     """Checking URL Format is in Emmanuel Scope"""
@@ -184,8 +188,8 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                             if archiveScanResult.startswith("Matryoshka Archive"):
                                                 reason = f"The archive/disk file {url_base_name} contains many other embedded archives and disk images! A technique known as Matryoshka Doll to attempt to hide malicious payload in many archive layers!"
                                             logMessage += f"- **Reason:** `{reason}`\n"
-                                            await AddingNewNSFWData(UrlContentHashed, reason)
-                                            await AddingNewNSFWData(url_sha512_hash, reason)
+                                            await AddingNewNSFWData(UrlContentHashed, reason, "Universal")
+                                            await AddingNewNSFWData(url_sha512_hash, reason, "Universal")
                                             ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "SECURITY RISK", reason, logMessage)
                                         else:
                                             logMessage += f"- **Scan Result:** `UNVERIFIED`\n"
@@ -251,21 +255,23 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                             scanContinue = True
 
                                             if HashedFileData != UrlContentHashed:
-                                                AlreadyInCleanDB = CLEANData.get(HashedFileData, '')
-                                                if AlreadyInCleanDB:
+                                                AlreadyInCleanDB = CLEANData["Universal"].get(HashedFileData, None)
+                                                AlreadyInCleanServerScopedDB = CLEANData[str(message.guild.id)].get(HashedFileData, None)
+                                                if AlreadyInCleanDB or AlreadyInCleanServerScopedDB:
                                                     print("The file content already passed the check as clean!")
                                                     logMessage += (f"- **Scan Result:** `CLEAN`\n"
-                                                                  f"- **Reason:** `{AlreadyInCleanDB}`\n")
+                                                                  f"- **Reason:** `{AlreadyInCleanDB or AlreadyInCleanServerScopedDB}`\n")
                                                     scanContinue = False
                                                 else:
-                                                    AlreadyInNSFWDB = NSFWData.get(HashedFileData, '')
-                                                    if AlreadyInNSFWDB:
+                                                    AlreadyInNSFWDB = NSFWData["Universal"].get(HashedFileData, None)
+                                                    AlreadyInNSFWServerScopedDB = NSFWData[str(message.guild.id)].get(HashedFileData, None)
+                                                    if AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB:
                                                         print("The URL content already flagged NSFW! Terminating Scan Process!")
                                                         logMessage += (f"- **Scan Result:** `NSFW`\n"
-                                                                       f"- **Reason:** `{AlreadyInNSFWDB}`\n")
-                                                        ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "NSFW", f"A file content inside the archive/disk image was flagged NSFW - {AlreadyInNSFWDB}", logMessage)
-                                                        await AddingNewNSFWData(url_sha512_hash, AlreadyInNSFWDB)
-                                                        await AddingNewNSFWData(UrlContentHashed, AlreadyInNSFWDB)
+                                                                       f"- **Reason:** `{AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB}`\n")
+                                                        ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "NSFW", f"A file content inside the archive/disk image was flagged NSFW - {AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB}", logMessage)
+                                                        await AddingNewNSFWData(url_sha512_hash, AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB, 'Universal' if AlreadyInNSFWDB else str(message.guild.id))
+                                                        await AddingNewNSFWData(UrlContentHashed, AlreadyInNSFWDB or AlreadyInNSFWServerScopedDB, 'Universal' if AlreadyInNSFWDB else str(message.guild.id))
                                                         raise TerminateURLScan
 
                                             if scanContinue:
@@ -314,15 +320,15 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                                                 NSFWScanResultDetails = f"NSFW message content in file - {NSFWScanResultDetails.strip("Yes, ")}"
                                                             else:
                                                                 NSFWScanResultDetails = f"NSFW message content in file {filename} in archive/disk image file {url_base_name} - {NSFWScanResultDetails.strip("Yes, ")}"
-                                                                await AddingNewNSFWData(UrlContentHashed, NSFWScanResultDetails)
+                                                                await AddingNewNSFWData(UrlContentHashed, NSFWScanResultDetails, "Universal")
                                                             ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "NSFW", NSFWScanResultDetails, logMessage)
-                                                            await AddingNewNSFWData(HashedFileData, NSFWScanResultDetails)
-                                                            await AddingNewNSFWData(url_sha512_hash, NSFWScanResultDetails)
+                                                            await AddingNewNSFWData(HashedFileData, NSFWScanResultDetails, "Universal")
+                                                            await AddingNewNSFWData(url_sha512_hash, NSFWScanResultDetails, "Universal")
                                                             raise TerminateURLScan
                                                         else:
                                                             logMessage += (f"- **Scan Result:** `CLEAN`\n"
                                                                            f"- **Reason:** `{NSFWScanResultDetails}`\n")
-                                                            await AddingNewCleanData(HashedFileData, NSFWScanResultDetails)
+                                                            await AddingNewCleanData(HashedFileData, NSFWScanResultDetails, "Universal")
                                                     else:
                                                         logMessage += (f"- **Scan Result:** `Unverified`\n"
                                                                        f"- **Reason:** `Error converting Document ASCCI file to PDF file!`\n")
@@ -364,10 +370,10 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                                                        f"- **Reason:** `{NSFWScanResultDetails}`\n")
                                                         if HashedFileData != UrlContentHashed:
                                                             NSFWScanResultDetails = f"File {filename} in archive/disk image file {url_base_name} was flagged NSFW - {NSFWScanResultDetails}"
-                                                            await AddingNewNSFWData(UrlContentHashed, NSFWScanResultDetails)
+                                                            await AddingNewNSFWData(UrlContentHashed, NSFWScanResultDetails, "Universal")
                                                         ScanResult = AttachmentURLScanResult(url, UrlContentExt, FullContentLength, "NSFW", NSFWScanResultDetails, logMessage)
-                                                        await AddingNewNSFWData(HashedFileData, NSFWScanResultDetails)
-                                                        await AddingNewNSFWData(url_sha512_hash, NSFWScanResultDetails)
+                                                        await AddingNewNSFWData(HashedFileData, NSFWScanResultDetails, "Universal")
+                                                        await AddingNewNSFWData(url_sha512_hash, NSFWScanResultDetails, "Universal")
                                                         raise TerminateURLScan
                                                     else:
                                                         if NSFWScanResultDetails.startswith("NEED MANUAL REVIEW"):
@@ -406,7 +412,7 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                                                     }
                                                               })
                                                         else:
-                                                            await AddingNewCleanData(HashedFileData, NSFWScanResultDetails)
+                                                            await AddingNewCleanData(HashedFileData, NSFWScanResultDetails, "Universal")
 
                                             print(f"File Scan duration: {time.perf_counter() - UrlScanStartTime:.2f}s")
                                             logMessage += f"- **File Scan Duration In Second(s):** {time.perf_counter() - UrlScanStartTime:.2f}s\n\n---\n\n"
@@ -417,8 +423,8 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                     ScanResult = AttachmentURLScanResult("", "", 0, "MANUAL REVIEW", "", logMessage, needManualReviewContent)
                                 else:
                                     if HashedFileData != UrlContentHashed:
-                                        await AddingNewCleanData(UrlContentHashed, CLEANData[HashedFileData])
-                                    await AddingNewCleanData(url_sha512_hash, CLEANData[HashedFileData])
+                                        await AddingNewCleanData(UrlContentHashed, CLEANData[HashedFileData], "Universal")
+                                    await AddingNewCleanData(url_sha512_hash, CLEANData[HashedFileData], "Universal")
                                     ScanResult = AttachmentURLScanResult("", "", 0, "CLEAN", "", logMessage)
                         except TerminateURLScan:
                             pass
@@ -590,7 +596,7 @@ async def EmmanuelScan(message: discord.message.Message, isEdit:bool=False, befo
                                 await message.delete()
                                 await message.author.send(f"{'# INAPPROPRIATE ATTACHMENT CONTENT' if result.status == "NSFW" else '# UNSAFE ATTACHMENT CONTENT'}\n"
                                                           f"- **ATTACHMENT URL:** `{result.url}`\n"
-                                                          f"- **FROM CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n" 
+                                                          f"- **FROM SERVER CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n" 
                                                           f"- **ATTACHMENT FORMAT:** `{result.fileExt}`\n"
                                                           f"- **ATTACHMENT SIZE:** `{result.fileSize:,} bytes`\n"
                                                           f"- **REASON:** `{result.reason}`")
@@ -603,66 +609,67 @@ async def EmmanuelScan(message: discord.message.Message, isEdit:bool=False, befo
                         if result.status == "UNVERIFIED":
                             await message.author.send(f"# ARCHIVE ATTACHMENT CONTENT CAN NOT BE FULLY SCANNED\n"
                                                       f"- **ATTACHMENT URL:** `{result.url}`\n"
-                                                      f"- **FROM CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"
+                                                      f"- **FROM SERVER CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"
                                                       f"- **FROM USER**: `{message.author.name} - ID ({message.author.id})`\n"  
                                                       f"- **ATTACHMENT FORMAT:** `{result.fileExt}`\n"
                                                       f"- **ATTACHMENT SIZE:** `{result.fileSize:,} bytes`\n"
                                                       f"- **REASON:** `{result.reason}`")
                         else:
                             owner = await Emmanuel.fetch_user(message.channel.guild.owner.id)
-                            if result.needManualReviewContent:
-                                for url, needManualReviewContent in result.needManualReviewContent.items():
-                                    if needManualReviewContent.get("URL Content Path", ''):
-                                        files = [discord.File(needManualReviewContent.get("URL Content Path"), filename=os.path.basename(needManualReviewContent.get("URL Content Path")))]
-                                    else:
-                                        files = []
+                            async with PendingReviewLock:
+                                if result.needManualReviewContent:
+                                    for url, needManualReviewContent in result.needManualReviewContent.items():
+                                        if needManualReviewContent.get("URL Content Path", ''):
+                                            files = [discord.File(needManualReviewContent.get("URL Content Path"), filename=os.path.basename(needManualReviewContent.get("URL Content Path")))]
+                                        else:
+                                            files = []
+                                        sendMessage = (f"# NEED MANUAL REVIEW\n"
+                                                       f"- **ATTACHMENT URL:** `{url}`\n"
+                                                       f"- **FROM SERVER CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"
+                                                       f"- **FROM USER**: `{message.author.name} - ID ({message.author.id})`\n"
+                                                       f"- **ATTACHMENT URL HASH:** `{needManualReviewContent.get("URL Hash")}`\n"
+                                                       f"- **ATTACHMENT FORMAT:** `{needManualReviewContent.get("URL Content Format")}`\n"
+                                                       f"- **ATTACHMENT SIZE:** `{needManualReviewContent.get("URL Content Size")}`\n"
+                                                       f"- **ATTACHMENT HASH:** `{needManualReviewContent.get("URL Content Hash")}`\n")
+                                        if needManualReviewContent.get("Is Archive"):
+                                            if needManualReviewContent.get("File Content Path", ''):
+                                                files.append(discord.File(needManualReviewContent.get("File Content Path"), filename=os.path.basename(needManualReviewContent.get("File Content Path"))))
+                                            sendMessage += (f"- **FILE INSIDE ARCHIVE/DISK IMAGE ATTACHMENT:** `{needManualReviewContent.get("File Inside Archive")}`\n"
+                                                            f"- **FILE FORMAT:** `{needManualReviewContent.get("File Format")}`\n"
+                                                            f"- **FILE HASH:** `{needManualReviewContent.get("File Hash")}`\n"
+                                                            f"- **FILE SIZE:** `{needManualReviewContent.get("File Size")}`\n")
+                                            PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("File Hash")] = [str(message.guild.id)]
+                                            note = f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `FILE HASH` value to update Emmanuel scan database after review!"
+                                        else:
+                                            PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("URL Hash")] = [str(message.guild.id), needManualReviewContent.get("URL Content Hash")]
+                                            note = f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `ATTACHMENT URL HASH` value to update Emmanuel scan database after review!"
+                                        sendMessage += f"- **REASON:** `{needManualReviewContent.get("Reason")}`\n{note}"
+                                        try:
+                                            await owner.send(sendMessage, files=files)
+                                        except Exception:
+                                            pass
+                                        finally:
+                                            for path in ["URL Content Path", "File Content Path"]:
+                                                if os.path.exists(needManualReviewContent.get(path, '')):
+                                                    os.remove(needManualReviewContent.get(path, ''))
+                                else:
+                                    _, reason, url_hash, url_content_hash = result.reason.split("::")
+                                    PENDING_MANUAL_REVIEW_CONTENT[url_hash] = [str(message.guild.id), url_content_hash]
                                     sendMessage = (f"# NEED MANUAL REVIEW\n"
-                                                   f"- **ATTACHMENT URL:** `{url}`\n"
-                                                   f"- **FROM CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"
+                                                   f"- **ATTACHMENT URL:** `{result.url}`\n"
+                                                   f"- **FROM SERVER CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"
                                                    f"- **FROM USER**: `{message.author.name} - ID ({message.author.id})`\n"
-                                                   f"- **ATTACHMENT URL HASH:** `{needManualReviewContent.get("URL Hash")}`\n"
-                                                   f"- **ATTACHMENT FORMAT:** `{needManualReviewContent.get("URL Content Format")}`\n"
-                                                   f"- **ATTACHMENT SIZE:** `{needManualReviewContent.get("URL Content Size")}`\n"
-                                                   f"- **ATTACHMENT HASH:** `{needManualReviewContent.get("URL Content Hash")}`\n")
-                                    if needManualReviewContent.get("Is Archive"):
-                                        if needManualReviewContent.get("File Content Path", ''):
-                                            files.append(discord.File(needManualReviewContent.get("File Content Path"), filename=os.path.basename(needManualReviewContent.get("File Content Path"))))
-                                        sendMessage += (f"- **FILE INSIDE ARCHIVE/DISK IMAGE ATTACHMENT:** `{needManualReviewContent.get("File Inside Archive")}`\n"
-                                                        f"- **FILE FORMAT:** `{needManualReviewContent.get("File Format")}`\n"
-                                                        f"- **FILE HASH:** `{needManualReviewContent.get("File Hash")}`\n"
-                                                        f"- **FILE SIZE:** `{needManualReviewContent.get("File Size")}`\n")
-                                        PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("File Hash")] = []
-                                        note = f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `FILE HASH` value to update Emmanuel scan database after review!"
-                                    else:
-                                        PENDING_MANUAL_REVIEW_CONTENT[needManualReviewContent.get("URL Hash")] = [needManualReviewContent.get("URL Content Hash")]
-                                        note = f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `ATTACHMENT URL HASH` value to update Emmanuel scan database after review!"
-                                    sendMessage += f"- **REASON:** `{needManualReviewContent.get("Reason")}`\n{note}"
+                                                   f"- **ATTACHMENT URL HASH:** `{url_hash}`\n"
+                                                   f"- **ATTACHMENT FORMAT:** `{result.fileExt}`\n"
+                                                   f"- **ATTACHMENT SIZE:** `{result.fileSize:,} bytes`\n"
+                                                   f"- **REASON:** `{reason}`\n"
+                                                   f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `ATTACHMENT URL HASH` value to update Emmanuel scan database after review!")
                                     try:
-                                        await owner.send(sendMessage, files=files)
+                                        await owner.send(sendMessage)
                                     except Exception:
                                         pass
-                                    finally:
-                                        for path in ["URL Content Path", "File Content Path"]:
-                                            if os.path.exists(needManualReviewContent.get(path, '')):
-                                                os.remove(needManualReviewContent.get(path, ''))
-                            else:
-                                _, reason, url_hash, url_content_hash = result.reason.split("::")
-                                PENDING_MANUAL_REVIEW_CONTENT[url_hash] = [url_content_hash]
-                                sendMessage = (f"# NEED MANUAL REVIEW\n"
-                                               f"- **ATTACHMENT URL:** `{result.url}`\n"
-                                               f"- **FROM CHANNEL**: `{message.guild.name} - ID ({message.guild.id})`\n"
-                                               f"- **FROM USER**: `{message.author.name} - ID ({message.author.id})`\n"
-                                               f"- **ATTACHMENT URL HASH:** `{url_hash}`\n"
-                                               f"- **ATTACHMENT FORMAT:** `{result.fileExt}`\n"
-                                               f"- **ATTACHMENT SIZE:** `{result.fileSize:,} bytes`\n"
-                                               f"- **REASON:** `{reason}`\n"
-                                               f"- **NOTE:** Please use Emmanuel command `/update_emmanuel_scan_database` with the `ATTACHMENT URL HASH` value to update Emmanuel scan database after review!")
-                                try:
-                                    await owner.send(sendMessage)
-                                except Exception:
-                                    pass
-                            async with aiofiles.open(PENDING_REVIEW_HASHES, "w") as JSONFile:
-                                await JSONFile.write(json.dumps(PENDING_MANUAL_REVIEW_CONTENT, indent=4))
+                                async with aiofiles.open(PENDING_REVIEW_HASHES, "w") as JSONFile:
+                                    await JSONFile.write(json.dumps(PENDING_MANUAL_REVIEW_CONTENT, indent=4))
                 await writingScanLog(logMessage)
                 await AdvanceBackTrackMessageScan(message)
             print("\n\n")

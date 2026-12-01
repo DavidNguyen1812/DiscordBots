@@ -68,6 +68,17 @@ async def reset_user_uncensor_value_and_update_llm_usage():
     global previousDate, previousMonth, previousYear
 
     print("\n")
+    async with PendingReviewLock:
+        pendingDelete = []
+        for h, hashData in PENDING_MANUAL_REVIEW_CONTENT.items():
+            if hashData[-1] > time.time():
+                pendingDelete.append(h)
+        for h in pendingDelete:
+            PENDING_MANUAL_REVIEW_CONTENT.pop(h, None)
+            print(f"Deleting pending review hash '{h}' that has not been reviewed for 7 days!")
+        async with aiofiles.open(PENDING_REVIEW_HASHES, "w") as file:
+            await file.write(json.dumps(PENDING_MANUAL_REVIEW_CONTENT, indent=4))
+
     async with ConfigLock:
         for serverID in configuration:
             server = await Emmanuel.fetch_guild(int(serverID))
@@ -401,7 +412,8 @@ async def update_emmanuel_scan_database(ctx, sha_512: str, nsfw: Literal["No", "
         contents =  PENDING_MANUAL_REVIEW_CONTENT.get(sha_512, None)
         if contents is not None:
             serverID = contents[0]
-            contents.remove(serverID)
+            contents.remove(serverID) # Remove server ID from the hash list
+            contents.pop() # Remove the maximum time duration the hash will stay
             hashes = [sha_512] + contents
             PENDING_MANUAL_REVIEW_CONTENT.pop(sha_512, None)
             for h in hashes:

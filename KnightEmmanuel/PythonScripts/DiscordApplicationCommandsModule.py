@@ -218,34 +218,33 @@ async def on_ready():
 
 @Emmanuel.event
 async def on_member_join(member):
-    await asyncio.sleep(1)
-    serverID = member.guild.id
-    print(f"Member {member.name} ID {member.id} join server {member.guild.name} ID {member.guild.id}\n\n")
-    await checkServerExistInConfigFile(str(serverID))
-    memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")
-    if not memberConfigInServer:
-        configuration[str(serverID)]["User-Uncensor-Limit"][str(member.id)] = DAILY_UNCENSOR_LIMIT
-        async with ConfigLock:
+    async with ConfigLock:
+        serverID = member.guild.id
+        print(f"Member {member.name} ID {member.id} join server {member.guild.name} ID {member.guild.id}\n\n")
+        await checkServerExistInConfigFile(str(serverID))
+        memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")
+        if not memberConfigInServer:
+            configuration[str(serverID)]["User-Uncensor-Limit"][str(member.id)] = DAILY_UNCENSOR_LIMIT
             async with aiofiles.open(EMMANUEL_CONFIG, "w") as file:
                 await file.write(json.dumps(configuration, indent=4))
 
 
 @Emmanuel.event
 async def on_member_remove(member):
-    serverID = member.guild.id
-    if member.id == Emmanuel.user.id:
-        print(f"Knight Emmanuel was kicked from server {member.guild.name} ID {member.guild.id}\n\n")
-        if configuration.get(str(serverID), ""):
-            del configuration[str(serverID)]
-            print(f"Removed server ID {serverID} from Emmanuel Configuration!\n\n")
-    else:
-        await asyncio.sleep(1)
-        print(f"Member {member.name} ID {member.id} left server {member.guild.name} ID {member.guild.id}\n\n")
-        await checkServerExistInConfigFile(str(serverID))
-        memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")
-        if memberConfigInServer:
-            del configuration[str(serverID)]["User-Uncensor-Limit"][str(member.id)]
     async with ConfigLock:
+        serverID = member.guild.id
+        if member.id == Emmanuel.user.id:
+            print(f"Knight Emmanuel was kicked from server {member.guild.name} ID {member.guild.id}\n\n")
+            if configuration.get(str(serverID), ""):
+                del configuration[str(serverID)]
+                print(f"Removed server ID {serverID} from Emmanuel Configuration!\n\n")
+        else:
+            await asyncio.sleep(1)
+            print(f"Member {member.name} ID {member.id} left server {member.guild.name} ID {member.guild.id}\n\n")
+            await checkServerExistInConfigFile(str(serverID))
+            memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")
+            if memberConfigInServer:
+                del configuration[str(serverID)]["User-Uncensor-Limit"][str(member.id)]
         async with aiofiles.open(EMMANUEL_CONFIG, "w") as file:
             await file.write(json.dumps(configuration, indent=4))
 
@@ -399,21 +398,23 @@ async def uncensored_channels(ctx):
 @app_commands.describe(sha_512="Provide the SHA512 hash", nsfw="Is the content NSFW or not?", reason="Provide a details reason")
 async def update_emmanuel_scan_database(ctx, sha_512: str, nsfw: Literal["No", "Yes"], reason: str):
     await ctx.response.defer(ephemeral=True)
-    contents =  PENDING_MANUAL_REVIEW_CONTENT.get(sha_512, None)
-    if contents is not None:
-        hashes = [sha_512] + contents
-        PENDING_MANUAL_REVIEW_CONTENT.pop(sha_512, None)
-        for h in hashes:
-            if nsfw == "No":
-                await AddingNewCleanData(h, reason)
-            else:
-                await AddingNewNSFWData(h, reason)
-        async with PendingReviewLock:
+    async with PendingReviewLock:
+        contents =  PENDING_MANUAL_REVIEW_CONTENT.get(sha_512, None)
+        if contents is not None:
+            serverID = contents[0]
+            contents.remove(serverID)
+            hashes = [sha_512] + contents
+            PENDING_MANUAL_REVIEW_CONTENT.pop(sha_512, None)
+            for h in hashes:
+                if nsfw == "No":
+                    await AddingNewCleanData(h, reason, serverID)
+                else:
+                    await AddingNewNSFWData(h, reason, serverID)
             async with aiofiles.open(PENDING_REVIEW_HASHES, "w") as file:
                 await file.write(json.dumps(PENDING_MANUAL_REVIEW_CONTENT, indent=4))
-        await ctx.followup.send(f"The provided SHA-512 hash has been updated as {'clean' if nsfw == 'No' else 'NSFW'} in Emmanuel scan database!")
-    else:
-        await ctx.followup.send("There is no matching SHA-512 hash in Emmanuel pending manual review list!")
+            await ctx.followup.send(f"The provided SHA-512 hash has been updated as {'clean' if nsfw == 'No' else 'NSFW'} in Emmanuel scan database!")
+        else:
+            await ctx.followup.send("There is no matching SHA-512 hash in Emmanuel pending manual review list!")
 
 
 @Emmanuel.event

@@ -100,7 +100,7 @@ except AssertionError:
     raise AssertionError("LLM MODEL SELECTION ERROR: Please make sure your selected LLM model matched with their provider AND the model ID exist in LLM_MODEL_INFORMATION!")
 
 
-
+PENDING_REVIEW_HASHES_DURATION = 604800 # Unreviewed pending hashes for 7 days will be deleted to save storing
 CONTENT_SCAN_SEMAPHORE = asyncio.Semaphore(10) # Allow up to 10 concurrent scan at a time
 URL_ATTACHMENT_CONTENT_SCAN_SEMAPHORE = asyncio.Semaphore(10)  # Allow up to 10 URL content scan at a time
 FILE_HASH_SEMAPHORE = asyncio.Semaphore(8) # Maximum 8 file content hash operation

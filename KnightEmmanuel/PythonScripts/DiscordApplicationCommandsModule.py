@@ -224,15 +224,17 @@ async def on_ready():
         print(f"Synced command /{cmd.name}")
     print(f"Commands are updated and ready to use!")
     print("\n\n")
+    for guild in Emmanuel.guilds:
+        await checkServerExistInConfigFile(str(guild.id))
     reset_user_uncensor_value_and_update_llm_usage.start()
 
 
 @Emmanuel.event
 async def on_member_join(member):
+    print("New member joined!")
     async with ConfigLock:
         serverID = member.guild.id
         print(f"Member {member.name} ID {member.id} join server {member.guild.name} ID {member.guild.id}\n\n")
-        await checkServerExistInConfigFile(str(serverID))
         memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")
         if not memberConfigInServer:
             configuration[str(serverID)]["User-Uncensor-Limit"][str(member.id)] = DAILY_UNCENSOR_LIMIT
@@ -242,6 +244,7 @@ async def on_member_join(member):
 
 @Emmanuel.event
 async def on_member_remove(member):
+    print("Old member left!")
     async with ConfigLock:
         serverID = member.guild.id
         if member.id == Emmanuel.user.id:
@@ -251,7 +254,6 @@ async def on_member_remove(member):
                 print(f"Removed server ID {serverID} from Emmanuel Configuration!\n\n")
         else:
             print(f"Member {member.name} ID {member.id} left server {member.guild.name} ID {member.guild.id}\n\n")
-            await checkServerExistInConfigFile(str(serverID))
             memberConfigInServer = configuration.get(str(serverID), {}).get("User-Uncensor-Limit", {}).get(str(member.id), "")
             if memberConfigInServer:
                 del configuration[str(serverID)]["User-Uncensor-Limit"][str(member.id)]

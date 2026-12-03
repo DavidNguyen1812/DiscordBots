@@ -1,14 +1,16 @@
-import asyncio,os, io, base64, aiofiles, uuid, math, openai, cv2, subprocess, hashlib
+import asyncio,os, io, base64, aiofiles, uuid, math, openai, cv2, hashlib
 
 from nudenet import NudeDetector
 from pypdf import PdfReader, PdfWriter
-from PIL import Image
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
+import rawpy, pymupdf
 from google.genai import types, errors
 from fpdf import FPDF
 
 from RuntimeConfigsModule import LLM_ENGINE, LLM_MODEL_INFORMATION, LLM_MODEL_PROVIDER, LLM_MODEL_FOR_IMAGE_SCAN, CLEANData, NSFWData, SUPPORTED_AUDIO_FILE_FORMATS, SUPPORTED_VIDEO_FILE_FORMATS, SUPPORTED_PICTURE_FILE_FORMATS
 from AudioScanModule import NSFWScanAudio
-from FileUtilitiesModule import calculateUsageCost, AddingNewCleanData, AddingNewNSFWData, CHUNK_SIZE
+from FileUtilitiesModule import calculateUsageCost, AddingNewNSFWData, CHUNK_SIZE
 
 
 """----Nudenet Inappropriate Classes----"""
@@ -24,6 +26,9 @@ SEXUAL_TAGS = [
     "ANUS_COVERED",
     "BUTTOCKS_COVERED",
 ]
+
+# Register HEIC/HEIF support.
+register_heif_opener()
 
 """----Initialize local Nudenet LLM----"""
 detector = NudeDetector()
@@ -259,69 +264,75 @@ async def scanningPDFPagesWithLLM(pdfPath: str, logMessage: str) ->tuple[str, st
     return f"Final Scan Result: {pdfScanResult}", logMessage # Return the last clean scan result
 
 
-def PDFConversion(filePath: str) -> str:
+def ImageToPNGAndPDFConversion(imagePath: str, imageFormat: str) -> tuple[list[str], str, bool, str]:
     """
-    Description: Convert a file to PDF
-    :param filePath: Path of the file on disk to be converted
-    :return: The output PDF path of the converted file
+    Description: Converting an image file of any format to PNG and PDF
+    :param imagePath: The path to the image file
+    :param imageFormat: The format of the image file
+    :return: The lists of the output paths of the PNG files and the path to the PDF file and Conversion success or not and the error
     """
-    PDFPath = filePath.split(".")[0] + ".pdf"
-    if filePath.endswith(".png"):
-        print("Converting PNG image to PDF...")
-        try:
-            img = Image.open(filePath)
-            img = img.convert("RGB")
-            img.save(PDFPath, "PDF", resolution=100.0)
-        except Exception as error:
-            print(f"Failed to convert '{filePath}' to '{PDFPath}'.\nError:\n{error}")
-            return "Conversion failed"
-    elif filePath.endswith(".gif"):
-        print("Converting GIF frames to PDF...")
-        try:
-            img = Image.open(filePath)
+    OutputPNGPaths = []
+    OutputPDFPath = f"{os.path.dirname(imagePath)}/{os.path.basename(imagePath).split('.')[0]}.pdf"
+    PDFImages = []
 
-            GifFrames = []
-            for frame in range(0, img.n_frames):
-                img.seek(frame)
-                GifFrames.append(img.convert("RGB"))
-            GifFrames[0].save(
-                PDFPath,
-                save_all=True,
-                append_images=GifFrames[1:],
-                resolution=100.0
-            )
-        except Exception as error:
-            print(f"Failed to convert '{filePath}' to '{PDFPath}'.\nError:\n{error}")
-            return "Conversion failed"
-    elif filePath.endswith(SUPPORTED_VIDEO_FILE_FORMATS):
-        print("Converting Video frames to PDF...")
+    if imageFormat not in [".raw", ".pdf"]:
         try:
-            cap = cv2.VideoCapture(filePath)
-            FPS = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) // 40  # Restrict scan operation to scan 40 frames max
-            frameCount = 0
-            frameNum = 0
-            Videoframes = []
-            while frameNum < int(cap.get(cv2.CAP_PROP_FRAME_COUNT)):
-                frameNum += 1
-                success, frame = cap.read()
-                if success and (frameNum % FPS == 0):
-                    rgbImgage = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    Videoframes.append(Image.fromarray(rgbImgage))
-                    frameCount += 1
-                if frameCount == 40:
-                    break
-            cap.release()
-            Videoframes[0].save(
-                PDFPath,
-                save_all=True,
-                append_images=Videoframes[1:],
-                resolution=100.0
-            )
+            with Image.open(imagePath) as SourceImage:
+                TotalFrames = getattr(SourceImage, "n_frames", 1)
+                print(f"Image has total frames: {TotalFrames:,}")
+                for frameNumber in range(TotalFrames):
+                    SourceImage.seek(frameNumber)
+                    FrameImage = ImageOps.exif_transpose(SourceImage.copy())
+                    FrameImage.load()
+                    PNGImage = FrameImage.convert("RGBA")
+                    if imageFormat != ".png":
+                        PNGOutput = f"{os.path.dirname(imagePath)}/{os.path.basename(imagePath).split('.')[0]}_frame_{frameNumber}.png"
+                        PNGImage.save(PNGOutput, format="PNG")
+                        OutputPNGPaths.append(PNGOutput)
+                        print(f"Successfully converted image frame {frameNumber} to PNG")
+                    else:
+                        OutputPNGPaths.append(imagePath)
+                        print(f"Image Format already in .png format, no need for conversion to PNG")
+                    PDFImage = Image.new("RGB", PNGImage.size, "white")
+                    PDFImage.paste(PNGImage, mask=PNGImage.getchannel("A"))
+                    PDFImages.append(PDFImage)
+
+            if PDFImages:
+                PDFImages[0].save(OutputPDFPath, format="PDF", save_all=True, append_images=PDFImages[1:], resolution=100)
+                print("Successfully generated PDF file!")
         except Exception as error:
-            print(f"Failed to convert '{filePath}' to '{PDFPath}'.\nError:\n{error}")
-            return "Conversion failed"
-    os.remove(filePath)
-    return PDFPath
+            print(f"Failed to convert '{imagePath}' to PNG images and PDF file.\nError:\n{error}")
+            return [], '', False, str(error)
+
+    elif imageFormat == ".raw":
+        try:
+            with rawpy.imread(imagePath) as rawImage:
+                RGBImage = rawImage.postprocess()
+                PNGOutput = f"{os.path.dirname(imagePath)}/{os.path.basename(imagePath).split('.')[0]}.png"
+                Image.fromarray(RGBImage).save(PNGOutput, format="PNG")
+                OutputPNGPaths.append(PNGOutput)
+                print(f"Successfully converted raw image to PNG")
+                Image.fromarray(RGBImage).save(OutputPDFPath, format="PDF")
+                print(f"Successfully converted raw image to PDF")
+        except Exception as error:
+            print(f"Failed to convert raw image at '{imagePath}' to PNG images and PDF file.\nError:\n{error}")
+            return [], '', False, str(error)
+
+    else:
+        try:
+            print("Extracting PDF pages to PNG image...")
+            with pymupdf.open(imagePath) as PDFDocument:
+                for PageNumber, Page in enumerate(PDFDocument):
+                    PixelMap = Page.get_pixmap(dpi=150, alpha=False)
+                    PNGOutput = f"{os.path.dirname(imagePath)}/{os.path.basename(imagePath).split('.')[0]}_frame_{PageNumber}.png"
+                    PixelMap.save(PNGOutput)
+                    OutputPNGPaths.append(PNGOutput)
+                    print(f"Successfully converted PDF page {PageNumber} to PNG")
+        except Exception as error:
+            print(f"Failed to extract PDF pages to PNG from PDF file at '{imagePath}'\nError:\n{error}")
+            return [], '', False, str(error)
+
+    return OutputPNGPaths, OutputPDFPath, True, ''
 
 
 def AsciiDocumentToPDFConversion(fileData: bytes, pdfpath) -> bool:
@@ -355,30 +366,19 @@ async def ScanningMedia(mediaExt: str, mediaPath: str, logMessage: str) -> tuple
     :return: NSFW Scan result as a boolean and Reasoning of the scan a str and the updated log message
     """
     logMessage += "- **SCANNED FILE CONTENT PROGRESS:**\n"
+    outPutPNGPaths = []
+    outPutPDFPath = ''
     if mediaExt.endswith(SUPPORTED_PICTURE_FILE_FORMATS):
         print(f"Media content is an image file in format {mediaExt}")
-        if not mediaExt.endswith((".png", ".pdf", ".gif")):
-            print(f"Converting the image format to PNG...")
-            outPutPNGPath = f"{uuid.uuid4().hex[0:5]}{mediaPath.replace(mediaExt, '.png')}"
-            try:
-                print(f"Conversion successful!")
-                await asyncio.to_thread(subprocess.run, ["ffmpeg", "-i", mediaPath, outPutPNGPath], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=30)
-                logMessage += f"\t+ **Conversion from {mediaExt} to PNG:** `SUCCESS`\n"
-            except Exception as PNGConversionError:
-                print(f"Error: {PNGConversionError}\nError Converting the image format to PNG! Terminating Scan Process!")
-                logMessage += f"\t+ **Conversion from {mediaExt} to PNG:** `ERROR: {PNGConversionError}`\n"
-                return False, f"NEED MANUAL REVIEW::File Conversion Failure - Image Format can't be converted to PNG for scan, therefore the content is deleted!", logMessage
-            mediaPath = outPutPNGPath
+        print(f"Converting image to PNG for nudenet scan and PDF file for LLM analysis...")
+        outPutPNGPaths, outPutPDFPath, successfulConversion, conversionError = await asyncio.to_thread(ImageToPNGAndPDFConversion,mediaPath, mediaExt)
+        if not successfulConversion:
+            print(f"Error: {conversionError}\nError Converting the image format to PNG and PDF! Terminating Scan Process!")
+            logMessage += f"\t+ **Conversion from {mediaExt} to individual PNG images and a singular PDF document:** `ERROR: {conversionError}`\n"
+            return False, f"NEED MANUAL REVIEW::File Conversion Failure - Image Format can't be converted to PNG and PDF for scan!", logMessage
         else:
-            print(f"Image already in PNG or PDF or GIF format!")
-            logMessage += f"\t+ **Conversion from {mediaExt} to PNG:** `SKIPPED: Current File Format does not need conversion!`\n"
-        if mediaExt.endswith(".png"):
-            print("Scanning PNG image with nudenet...")
-            if await scanningImageWithNudenet(mediaPath):  # First check using nudenet
-                print(f"Nudenet detected NSFW image!")
-                logMessage += f"\t+ **Pre-trained NSFW model Nudenet Scan Result:** `NSFW`\n"
-                return True, "NSFW Image - Pre-trained NSFW model Nudenet detected NSFW element in the image!", logMessage
-            logMessage += f"\t+ **Pre-trained NSFW model Nudenet Scan Result:** `CLEAN`\n"
+            logMessage += f"\t+ **Conversion from {mediaExt} to individual PNG images and a singular PDF document:** `SUCCESS`\n"
+
     elif mediaExt.endswith(SUPPORTED_VIDEO_FILE_FORMATS):
         print(f"Media content is a video file in format {mediaExt}")
         print(f"Checking audio content from the video...")
@@ -389,51 +389,37 @@ async def ScanningMedia(mediaExt: str, mediaPath: str, logMessage: str) -> tuple
             logMessage += f"\t+ **Video File Contains NSFW Audio Content!**\n"
             return True, f"NSFW Video - Video has NSFW audio content: {scanResultDetails}", logMessage
         logMessage += f"\t+ **Video File Audio Content Is CLEAN!**\n"
-        print("Scanning video frame with Nudenet!")
         cap = cv2.VideoCapture(mediaPath)
+        frameCount = 0
         frameNum = 0
+        Videoframes = []
         totalFrames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         fps = math.ceil(totalFrames / 40) # Ensure only 40 frames total is scanned!!!
         print(f"Video has total {totalFrames} frames!")
         logMessage += f"\t+ **Video File Has {totalFrames} Frames**\n"
-        while frameNum < totalFrames:
-            success, frame = cap.read()
-            frameNum += 1
+        try:
+            while frameNum < totalFrames:
+                frameNum += 1
+                success, frame = cap.read()
+                if success and (frameNum % fps == 0):
+                    logMessage += f"\t+ **Extracting Video Frame {frameNum} to a single PNG and PDF page**\n"
+                    framePath = f"{os.path.dirname(mediaPath)}/{uuid.uuid4().hex[0:5]}frame_{frameNum}.png"
+                    await asyncio.to_thread(cv2.imwrite, framePath, frame)
+                    outPutPNGPaths.append(framePath)
+                    rgbImgage = await asyncio.to_thread(cv2.cvtColor, frame, cv2.COLOR_BGR2RGB)
+                    Videoframes.append(Image.fromarray(rgbImgage))
+                    frameCount += 1
+                if frameCount == 40:
+                    break
+                await asyncio.sleep(0)
+            outPutPDFPath = mediaPath.split(".")[0] + ".pdf"
+            Videoframes[0].save(outPutPDFPath, save_all=True, append_images=Videoframes[1:], resolution=100.0)
+        except Exception as error:
+            logMessage += f"\t+ **Conversion from {mediaExt} to individual PNG images and a singular PDF document:** `ERROR: {error}`\n"
+            return False, f"NEED MANUAL REVIEW::File Conversion Failure - Video Format can't be converted to PNG and PDF for scan!", logMessage
+        finally:
+            cap.release()
 
-            if success and (frameNum % fps == 0):
-                logMessage += f"\t+ **Scanning Video Frame {frameNum}**\n"
-                framePath = f"{os.path.dirname(mediaPath)}/{uuid.uuid4().hex[0:5]}frame_{frameNum}.png"
-                await asyncio.to_thread(cv2.imwrite, framePath, frame)
-                HashedFileData = hashlib.sha512()
-                fileBytesContent = b''
-                async with aiofiles.open(framePath, "rb") as file:
-                    while True:
-                        fileBytesChunk = await file.read(CHUNK_SIZE)
-                        if not fileBytesChunk:
-                            break
-                        fileBytesContent += fileBytesChunk
-                        HashedFileData.update(fileBytesContent)
-                HashedFramePath = HashedFileData.hexdigest()
-                logMessage += f"\t\t+ **Frame SHA-512 Hash:** `{HashedFramePath}`\n"
-                if HashedFramePath in CLEANData.keys():
-                    print(f"Frame {frameNum} already in clean data!")
-                    logMessage += f"\t\t+ **Frame Already Scanned As CLEAN!**\n"
-                else:
-                    if HashedFramePath in NSFWData.keys():
-                        print(f"Frame {frameNum} is in NSFW data!")
-                        cap.release()
-                        logMessage += f"\t\t+ **Frame Already Scanned As NSFW:** `{NSFWData[HashedFramePath]}`\n"
-                        return True, f"NSFW Video - Video frame {frameNum} already flagged NSFW - {NSFWData[HashedFramePath]}", logMessage
-                    if await scanningImageWithNudenet(framePath):
-                        print(f"Nudenet detected NSFW content at video Frame {frameNum}")
-                        cap.release()
-                        logMessage += f"\t\t+ **Frame Flagged NSFW By Pre-Trained NSFW model Nudenet!**\n"
-                        await AddingNewNSFWData(HashedFramePath, "NSFW Video - Pre-trained NSFW model Nudenet detected NSFW element in the video frame!", "Universal")
-                        return True, f"NSFW Video - Pre-trained NSFW model Nudenet detected NSFW element in video frame {frameNum}", logMessage
-                    await AddingNewCleanData(HashedFramePath, "Video frame passed Nudenet scan as cleaned!")
-                    logMessage += f"\t\t+ **Frame Passed Pre-Trained NSFW model Nudenet Scanned As CLEAN!**\n"
-            await asyncio.sleep(0)
-        cap.release()
     elif mediaExt.endswith(SUPPORTED_AUDIO_FILE_FORMATS):
         print(f"Media content is an audio file in format {mediaExt}")
         scanResult, scanResultDetails, logMessage = await NSFWScanAudio(mediaPath, logMessage)
@@ -448,18 +434,40 @@ async def ScanningMedia(mediaExt: str, mediaPath: str, logMessage: str) -> tuple
             print("Audio is clean!")
             logMessage += f"\t+ **Audio is CLEAN!**\n"
             return False, "", logMessage
-    if not mediaExt.endswith(".pdf"):
-        pdfPath = await asyncio.to_thread(PDFConversion, mediaPath)
-        if pdfPath == "Conversion failed":
-            print("Error converting media content to PDF frames!")
-            logMessage += f"\t+ **Conversion to PDF File:** `ERROR`\n"
-            return False, f"NEED MANUAL REVIEW::Error converting media content to PDF frames!", logMessage
-        print("Conversion succeeded!")
-        logMessage += f"\t+ **Conversion to PDF File:** `SUCCESS`\n"
-    else:
-        pdfPath = mediaPath
-        logMessage += f"\t+ **Conversion to PDF File:** `SKIPPED: File already a PDF!`\n"
-    mediaScanResult, logMessage = await scanningPDFPagesWithLLM(pdfPath, logMessage)
+
+
+    if outPutPNGPaths:
+        print("Scanning PNG images with nudenet...")
+        logMessage += f"\t+ **Inspecting individual PNG image with Nudenet**\n"
+        for pngPath in outPutPNGPaths:
+            HashedFileData = hashlib.sha512()
+            fileBytesContent = b''
+            async with aiofiles.open(pngPath, "rb") as file:
+                while True:
+                    fileBytesChunk = await file.read(CHUNK_SIZE)
+                    if not fileBytesChunk:
+                        break
+                    fileBytesContent += fileBytesChunk
+                    HashedFileData.update(fileBytesContent)
+            HashedPNGData = HashedFileData.hexdigest()
+            logMessage += f"\t\t+ **PNG SHA-512 Hash:** `{HashedPNGData}`\n"
+            if HashedPNGData in CLEANData["Universal"]:
+                print(f"PNG data already in clean data!")
+                logMessage += f"\t\t\t+ **PNG Already Scanned As CLEAN!**\n"
+            else:
+                if HashedPNGData in NSFWData["Universal"]:
+                    print(f"PNG data is in NSFW data!")
+                    logMessage += f"\t\t\t+ **PNG Already Scanned As NSFW:** `{NSFWData["Universal"][HashedPNGData]}`\n"
+                    return True, f"NSFW {'Video' if mediaExt.endswith(SUPPORTED_VIDEO_FILE_FORMATS) else 'Image'} - {NSFWData["Universal"][HashedPNGData]}", logMessage
+                else:
+                    if await scanningImageWithNudenet(pngPath):
+                        print(f"Nudenet detected NSFW content!")
+                        logMessage += f"\t\t\t+ **Pre-trained NSFW model Nudenet Scan Result:** `NSFW`\n"
+                        await AddingNewNSFWData(HashedPNGData, f"NSFW {'Video' if mediaExt.endswith(SUPPORTED_VIDEO_FILE_FORMATS) else 'Image'} - Pre-trained NSFW model Nudenet detected NSFW element!", "Universal")
+                        return True, f"NSFW {'Video' if mediaExt.endswith(SUPPORTED_VIDEO_FILE_FORMATS) else 'Image'} - Pre-trained NSFW model Nudenet detected NSFW element!", logMessage
+                    logMessage += f"\t\t\t+ **Pre-trained NSFW model Nudenet Scan Result:** `CLEAN`\n"
+
+    mediaScanResult, logMessage = await scanningPDFPagesWithLLM(outPutPDFPath, logMessage)
     if mediaScanResult.startswith("NEED MANUAL REVIEW"):
         return False, mediaScanResult, logMessage
     else:

@@ -100,6 +100,7 @@ This repository contains three independently deployable Discord bots, each desig
 | fpdf | `>= 1.7.2` | [GitHub](https://github.com/reingart/pyfpdf) |
 | pypdf | `>= 7.1.0` | [pypi.org](https://pypi.org/project/pypdf/) |
 | pillow-heif | `>=1.9.0` | [pillow-heif](https://pillow-heif.readthedocs.io/en/latest/installation.html) |
+| psd-tools | `>= 1.27.0` | [Github](https://github.com/psd-tools/psd-tools) |
 | rawpy | `>=0.28.0` | [pypi.org](https://pypi.org/project/rawpy/) |
 | pymypdf | `>=1.27.2.3` | [pypi.org](https://pypi.org/project/pymupdf/) |
 | **Discord API Key** | N/A | [Discord Developer Portal](https://docs.discord.com/developers/reference) |

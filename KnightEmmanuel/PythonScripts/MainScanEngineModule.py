@@ -423,8 +423,8 @@ async def scanOneURL(url: str, url_base_name: str, url_sha512_hash, message: dis
                                     ScanResult = AttachmentURLScanResult("", "", 0, "MANUAL REVIEW", "", logMessage, needManualReviewContent)
                                 else:
                                     if HashedFileData != UrlContentHashed:
-                                        await AddingNewCleanData(UrlContentHashed, CLEANData[HashedFileData], "Universal")
-                                    await AddingNewCleanData(url_sha512_hash, CLEANData[HashedFileData], "Universal")
+                                        await AddingNewCleanData(UrlContentHashed, CLEANData["Universal"][HashedFileData], "Universal")
+                                    await AddingNewCleanData(url_sha512_hash, CLEANData["Universal"][HashedFileData], "Universal")
                                     ScanResult = AttachmentURLScanResult("", "", 0, "CLEAN", "", logMessage)
                         except TerminateURLScan:
                             pass

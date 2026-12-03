@@ -22,3 +22,4 @@ pypdf
 pillow-heif
 rawpy
 pymupdf
+psd-tools

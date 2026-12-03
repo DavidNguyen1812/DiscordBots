@@ -19,3 +19,6 @@ pandas
 matplotlib
 fpdf
 pypdf
+pillow-heif
+rawpy
+pymupdf

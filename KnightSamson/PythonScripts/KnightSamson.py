@@ -217,6 +217,7 @@ OVERALL_LLM_USAGE_LIMIT = 20 # Limit to $20 per month for all of Samson LLM API 
 """Initializing Openai and Google Gemini and setting up Discord Intents for Samson"""
 OPENAI_LLM = AsyncOpenAI(api_key=os.environ.get("SAMSON_OPENAI_API"), timeout=300, max_retries=0)
 GEMINI_LLM = genai.Client(api_key=os.environ.get("SAMSON_GEMINI_API"), http_options=HttpOptions(timeout=300000, api_version='v1beta', retry_options=HttpRetryOptions(attempts=0)))
+USER_LLM_REQUEST_LOCK = {} # Control multiple user LLM API request
 intents = discord.Intents.all()
 Samson = commands.Bot(command_prefix='/', intents=intents)
 
@@ -344,8 +345,20 @@ async def calculateUsageCost(model: str, LLMResponse: Any) -> float:
                     inputTokenCostIndex = 1 if totalInputTokens > 272000 else 0
                     outputTokenCostIndex = 1 if totalOutputTokens > 272000 else 0
                     totalCachedReadTokens = LLMResponse.usage.input_tokens_details.cached_tokens
-                    total30mCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.get("ttl_30m_tokens", 0)
-                    total12hCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.get("ttl_12h_tokens", 0)
+                    try:
+                        total30mCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.get("ttl_30m_tokens", 0)
+                    except Exception:
+                        try:
+                            total30mCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens
+                        except Exception:
+                            total30mCachedWriteTokens = 0
+                    try:
+                        total12hCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.get("ttl_12h_tokens", 0)
+                    except Exception:
+                        try:
+                            total12hCachedWriteTokens = LLMResponse.usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens
+                        except Exception:
+                            total12hCachedWriteTokens = 0
                     totalRawInputTokens = totalInputTokens - (totalCachedReadTokens + total30mCachedWriteTokens + total12hCachedWriteTokens)
                     totalRawInputTokenCost = (totalRawInputTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Input Token"][inputTokenCostIndex]
                     totalCachedReadTokenCost = (totalCachedReadTokens / 1000000) * LLM_MODEL_INFORMATION[model]["Cost"]["Cached Read"][inputTokenCostIndex]
@@ -563,8 +576,12 @@ async def LogLLMResponses(ctx, model: str, usage: Any, totalCost: float, userPro
                     if getattr(inputTokensDetails, "cached_tokens", None):
                         logMessage += f"| **Total Cached Read Tokens** | `{inputTokensDetails.cached_tokens:,}` |\n"
                     if getattr(inputTokensDetails, "cache_write_tokens_details", None):
-                        logMessage += (f"| **Total Cached 30m Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.get("ttl_30m_tokens", 0):,}` |\n"
-                                       f"| **Total Cached 12h Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.get("ttl_12h_tokens", 0):,}` |\n")
+                        try:
+                            logMessage += (f"| **Total Cached 30m Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.get("ttl_30m_tokens", 0):,}` |\n"
+                                           f"| **Total Cached 12h Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.get("ttl_12h_tokens", 0):,}` |\n")
+                        except Exception:
+                            logMessage += (f"| **Total Cached 30m Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.ttl_30m_tokens:,}` |\n"
+                                           f"| **Total Cached 12h Write Tokens** | `{inputTokensDetails.cache_write_tokens_details.ttl_12h_tokens:,}` |\n")
                 logMessage += f"| **Total Output Tokens** | `{usage.output_tokens:,}` |\n"
                 if getattr(usage, "output_tokens_details", None):
                     outputTokensDetails = usage.output_tokens_details
@@ -643,40 +660,49 @@ async def gpt_text_and_picture_inputs_only(ctx, userPrompt: str, model: str, rea
     :param channelType: Channel type
     :return: API response from OpenAI model
     """
-    fileAttachment = ''
-    if not fileUpload:
-        promptInput = userPrompt
-    else:
-        if fileUpload[1] == "IMAGE":
-            promptInput = [{"role": "user", "content": [{"type": "input_text", "text": userPrompt}, {"type": "input_image", "image_url": f"data:image/png;base64,{fileUpload[0]}"}]}]
-            fileAttachment = "1 image file"
-        else:
-            promptInput = [{"role": "user", "content": [{"type": "input_text", "text": userPrompt}, {"type": "input_file", "filename": f"{random.randint(0,99999)}.pdf", "file_data": f"data:application/pdf;base64,{fileUpload[0]}"}]}]
-            fileAttachment = "1 PDF file"
     userID = str(ctx.author.id) if channelType == "Private DM" else str(ctx.user.id)
-    lastResponseID = SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] or None
-    totalInputToken = (await OPENAI_LLM.responses.input_tokens.count(model=model, instructions=instructions, input=promptInput, reasoning={"effort": reasoning}, previous_response_id=lastResponseID)).input_tokens
-    if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLM_MODEL_INFORMATION[model]["TPM"]:
-        if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]:
-            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
-        else:
-            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
-    else:
-        try:
-            response = await OPENAI_LLM.responses.create(model=model, previous_response_id=lastResponseID, instructions=instructions, input=promptInput,reasoning={"effort": reasoning}, store=True) # Tell OpenAI to store the conversation in their server
-            reply = response.output_text or f'Empty {model} response!'
-            totalCost = await calculateUsageCost(model, response)
-            await LogLLMResponses(ctx, model, response.usage, totalCost, userPrompt, response.output_text, channelType, fileAttachment)
-            async with ConfigLock:
-                SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
-                SamsonConfig[userID]["Current LLM Usage"] += totalCost
-                SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
-                async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
-                    await file.write(json.dumps(SamsonConfig, indent=4))
-            return reply
-        except Exception as e:
-            await LogLLMResponses(ctx, model, None, 0, userPrompt, str(e), channelType, fileAttachment)
-            return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
+
+    if not USER_LLM_REQUEST_LOCK.get(f"{userID}OpenAI", None):
+        USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"] = asyncio.Lock()
+
+    try:
+        async with USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"]:
+            fileAttachment = ''
+            if not fileUpload:
+                promptInput = userPrompt
+            else:
+                if fileUpload[1] == "IMAGE":
+                    promptInput = [{"role": "user", "content": [{"type": "input_text", "text": userPrompt}, {"type": "input_image", "image_url": f"data:image/png;base64,{fileUpload[0]}"}]}]
+                    fileAttachment = "1 image file"
+                else:
+                    promptInput = [{"role": "user", "content": [{"type": "input_text", "text": userPrompt}, {"type": "input_file", "filename": f"{random.randint(0,99999)}.pdf", "file_data": f"data:application/pdf;base64,{fileUpload[0]}"}]}]
+                    fileAttachment = "1 PDF file"
+            lastResponseID = SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] or None
+            totalInputToken = (await OPENAI_LLM.responses.input_tokens.count(model=model, instructions=instructions, input=promptInput, reasoning={"effort": reasoning}, previous_response_id=lastResponseID)).input_tokens
+            if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLM_MODEL_INFORMATION[model]["TPM"]:
+                if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]:
+                    return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
+                else:
+                    return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
+            else:
+                try:
+                    response = await OPENAI_LLM.responses.create(model=model, previous_response_id=lastResponseID, instructions=instructions, input=promptInput,reasoning={"effort": reasoning}, store=True) # Tell OpenAI to store the conversation in their server
+                    reply = response.output_text or f'Empty {model} response!'
+                    totalCost = await calculateUsageCost(model, response)
+                    await LogLLMResponses(ctx, model, response.usage, totalCost, userPrompt, response.output_text, channelType, fileAttachment)
+                    async with ConfigLock:
+                        SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
+                        SamsonConfig[userID]["Current LLM Usage"] += totalCost
+                        SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
+                        async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                            await file.write(json.dumps(SamsonConfig, indent=4))
+                    return reply
+                except Exception as e:
+                    await LogLLMResponses(ctx, model, None, 0, userPrompt, str(e), channelType, fileAttachment)
+                    return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
+    finally:
+        if USER_LLM_REQUEST_LOCK.get(f"{userID}OpenAI", None):
+            del USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"]
 
 
 async def gemini_text_and_picture_and_audio_only(ctx, userInput: dict, model: str, thinking: Literal["minimal", "low", "medium", "high", "xhigh"], instructions: str, channelType: Literal["Public Discord Server", "Private DM"]) -> str:
@@ -690,60 +716,69 @@ async def gemini_text_and_picture_and_audio_only(ctx, userInput: dict, model: st
     :param channelType: Type of channel being requested (DM or Server)
     :return: API response from Gemini model
     """
-    if userInput.get("Image", None) is not None:
-        b64Data, fileExt, ftype = userInput["Image"]
-        fileAttachment = '1 Image File'
-    elif userInput.get("PDF", None) is not None:
-        b64Data, fileExt, ftype = userInput["PDF"]
-        fileAttachment = '1 PDF File'
-    elif userInput.get("Audio", None) is not None:
-        b64Data, fileExt, ftype = userInput["Audio"]
-        fileAttachment = '1 Audio File'
-    else:
-        b64Data, fileExt, ftype = '', '', ''
-        fileAttachment = ''
-    textPrompt = userInput.get("Text", '')
-
     userID = str(ctx.author.id) if channelType == "Private DM" else str(ctx.user.id)
+
+    if not USER_LLM_REQUEST_LOCK.get(f"{userID}Gemini", None):
+        USER_LLM_REQUEST_LOCK[f"{userID}Gemini"] = asyncio.Lock()
+
     try:
-        if model not in ["gemini-3.5-transcribe", "gemini-3.8-flash-tts"]:
-            lastResponseID = SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] or None
-            if fileAttachment:
-                fileData = await asyncio.to_thread(base64.b64decode, b64Data)
-                inputTokenCountRequestQuery = types.Content(role="user", parts=[types.Part.from_bytes(data=fileData, mime_type=fileExt), types.Part.from_text(text=f"{instructions}\n{textPrompt}")])
+        async with USER_LLM_REQUEST_LOCK[f"{userID}Gemini"]:
+            if userInput.get("Image", None) is not None:
+                b64Data, fileExt, ftype = userInput["Image"]
+                fileAttachment = '1 Image File'
+            elif userInput.get("PDF", None) is not None:
+                b64Data, fileExt, ftype = userInput["PDF"]
+                fileAttachment = '1 PDF File'
+            elif userInput.get("Audio", None) is not None:
+                b64Data, fileExt, ftype = userInput["Audio"]
+                fileAttachment = '1 Audio File'
             else:
-                inputTokenCountRequestQuery = f"{instructions}\n{textPrompt}"
-            totalInputToken = (await GEMINI_LLM.aio.models.count_tokens(model=model, contents=inputTokenCountRequestQuery)).total_tokens
-            if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLM_MODEL_INFORMATION[model]["TPM"]:
-                if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]:
-                    return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
+                b64Data, fileExt, ftype = '', '', ''
+                fileAttachment = ''
+            textPrompt = userInput.get("Text", '')
+
+            try:
+                if model not in ["gemini-3.5-transcribe", "gemini-3.8-flash-tts"]:
+                    lastResponseID = SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] or None
+                    if fileAttachment:
+                        fileData = await asyncio.to_thread(base64.b64decode, b64Data)
+                        inputTokenCountRequestQuery = types.Content(role="user", parts=[types.Part.from_bytes(data=fileData, mime_type=fileExt), types.Part.from_text(text=f"{instructions}\n{textPrompt}")])
+                    else:
+                        inputTokenCountRequestQuery = f"{instructions}\n{textPrompt}"
+                    totalInputToken = (await GEMINI_LLM.aio.models.count_tokens(model=model, contents=inputTokenCountRequestQuery)).total_tokens
+                    if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"] or totalInputToken > LLM_MODEL_INFORMATION[model]["TPM"]:
+                        if totalInputToken > LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]:
+                            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} INPUT TOKEN LIMIT OF {LLM_MODEL_INFORMATION[model]["Maximum Input Tokens"]} TOKENS!"
+                        else:
+                            return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
+                    if fileAttachment:
+                        requestQuery = [{"type": ftype, "data": b64Data, "mime_type": fileExt}, {"type": "text", "text": textPrompt}]
+                    else:
+                        requestQuery = [{"type": "text", "text": textPrompt}]
+                    response = await GEMINI_LLM.aio.interactions.create(model=model, input=requestQuery, system_instruction=instructions, generation_config={"thinking_level": thinking}, previous_interaction_id=lastResponseID, store=True)
+                    async with ConfigLock:
+                        SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
+                    finalResponse = response.output_text or f'Empty {model} response!'
+                elif model == "gemini-3.5-transcribe":
+                    response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": ftype, "data": b64Data, "mime_type": fileExt}])
+                    finalResponse = response.output_text or 'gemini-3.5-transcribe generate empty transcription'
                 else:
-                    return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
-            if fileAttachment:
-                requestQuery = [{"type": ftype, "data": b64Data, "mime_type": fileExt}, {"type": "text", "text": textPrompt}]
-            else:
-                requestQuery = [{"type": "text", "text": textPrompt}]
-            response = await GEMINI_LLM.aio.interactions.create(model=model, input=requestQuery, system_instruction=instructions, generation_config={"thinking_level": thinking}, previous_interaction_id=lastResponseID, store=True)
-            async with ConfigLock:
-                SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
-            finalResponse = response.output_text or f'Empty {model} response!'
-        elif model == "gemini-3.5-transcribe":
-            response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": ftype, "data": b64Data, "mime_type": fileExt}])
-            finalResponse = response.output_text or 'gemini-3.5-transcribe generate empty transcription'
-        else:
-            response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": "user_input", "content": [{"type": "text", "text": textPrompt, "annotations": [{"type": "speech_metadata", "style": instructions}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": "Algenib"}]})
-            finalResponse = response.output_audio.data or 'No audio data was generated!'
-        totalCost = await calculateUsageCost(model, response)
-        await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt, finalResponse,  channelType, fileAttachment)
-        async with ConfigLock:
-            SamsonConfig[userID]["Current LLM Usage"] += totalCost
-            SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
-            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
-                await file.write(json.dumps(SamsonConfig, indent=4))
-        return finalResponse
-    except Exception as e:
-        await LogLLMResponses(ctx, model, None, 0, textPrompt, str(e),  channelType, fileAttachment)
-        return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
+                    response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": "user_input", "content": [{"type": "text", "text": textPrompt, "annotations": [{"type": "speech_metadata", "style": instructions}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": "Algenib"}]})
+                    finalResponse = response.output_audio.data or 'No audio data was generated!'
+                totalCost = await calculateUsageCost(model, response)
+                await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt, finalResponse,  channelType, fileAttachment)
+                async with ConfigLock:
+                    SamsonConfig[userID]["Current LLM Usage"] += totalCost
+                    SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
+                    async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                        await file.write(json.dumps(SamsonConfig, indent=4))
+                return finalResponse
+            except Exception as e:
+                await LogLLMResponses(ctx, model, None, 0, textPrompt, str(e),  channelType, fileAttachment)
+                return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
+    finally:
+        if USER_LLM_REQUEST_LOCK.get(f"{userID}Gemini", None):
+            del USER_LLM_REQUEST_LOCK[f"{userID}Gemini"]
 
 
 async def gpt_text_and_audio_only(ctx: Any, userInput: dict, instructions: str, useCase: str, channelType: Literal["Public Discord Server", "Private DM"], model: str) -> tuple[str, str]:
@@ -757,43 +792,50 @@ async def gpt_text_and_audio_only(ctx: Any, userInput: dict, instructions: str, 
     :param model: What GPT audio model?
     :return: API response from OpenAI model in a tuple contains text and audio data
     """
-    audioInputData = userInput.get("Audio Prompt", None)
-    textPrompt = userInput.get("Text Prompt", None)
-    if audioInputData:
-        fileAttachment = "1 Audio File"
-    else:
-        fileAttachment = ""
-
     userID = str(ctx.author.id) if channelType == "Private DM" else str(ctx.user.id)
-    try:
-        if useCase in ["Audio Input and Audio Response", "Audio Summarization", "Text-to-audio Narration"]:
-            if useCase in ["Audio Input and Audio Response", "Audio Summarization"]:
-                b64AudioData, audioExt = audioInputData
-                textPrompt = f"{'Please listen to the audio recording and provide ONLY a helpful audio response!' if textPrompt else textPrompt}"
-                userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}, {"type": "input_audio", "input_audio": {"data": b64AudioData, "format": audioExt}}]}
-            else:
-                userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}]}
-            response = await OPENAI_LLM.chat.completions.create(model=model, modalities=["text", "audio"], audio={"voice": "onyx", "format": "wav"}, messages=[{"role": "system", "content": instructions}, userRequest], store=True)
-            textResponse = response.choices[0].message.content or ''
-            audioResponse = response.choices[0].message.audio.data or ''
-        else:
-            b64AudioData, audioExt = audioInputData
-            audioBytes = await asyncio.to_thread(base64.b64decode, b64AudioData)
-            response = await OPENAI_LLM.audio.transcriptions.create(model=model, file=(f"file.{audioExt}", audioBytes, f"audio/{'mpeg' if audioExt == 'mp3' else 'wav'}"))
-            textResponse = response.text
-            audioResponse = ''
-        totalCost = await calculateUsageCost(model, response)
-        await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt or '', textResponse,  channelType, fileAttachment)
-        async with ConfigLock:
-            SamsonConfig[userID]["Current LLM Usage"] += totalCost
-            SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
-            async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
-                await file.write(json.dumps(SamsonConfig, indent=4))
-        return textResponse, audioResponse
-    except Exception as e:
-        await LogLLMResponses(ctx, model, None, 0, textPrompt or '', str(e),  channelType, fileAttachment)
-        return str(e), ""
 
+    if not USER_LLM_REQUEST_LOCK.get(f"{userID}OpenAI", None):
+        USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"] = asyncio.Lock()
+
+    try:
+        async with USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"]:
+            audioInputData = userInput.get("Audio Prompt", None)
+            textPrompt = userInput.get("Text Prompt", None)
+            if audioInputData:
+                fileAttachment = "1 Audio File"
+            else:
+                fileAttachment = ""
+            try:
+                if useCase in ["Audio Input and Audio Response", "Audio Summarization", "Text-to-audio Narration"]:
+                    if useCase in ["Audio Input and Audio Response", "Audio Summarization"]:
+                        b64AudioData, audioExt = audioInputData
+                        textPrompt = f"{'Please listen to the audio recording and provide ONLY a helpful audio response!' if textPrompt else textPrompt}"
+                        userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}, {"type": "input_audio", "input_audio": {"data": b64AudioData, "format": audioExt}}]}
+                    else:
+                        userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}]}
+                    response = await OPENAI_LLM.chat.completions.create(model=model, modalities=["text", "audio"], audio={"voice": "onyx", "format": "wav"}, messages=[{"role": "system", "content": instructions}, userRequest], store=True)
+                    textResponse = response.choices[0].message.content or ''
+                    audioResponse = response.choices[0].message.audio.data or ''
+                else:
+                    b64AudioData, audioExt = audioInputData
+                    audioBytes = await asyncio.to_thread(base64.b64decode, b64AudioData)
+                    response = await OPENAI_LLM.audio.transcriptions.create(model=model, file=(f"file.{audioExt}", audioBytes, f"audio/{'mpeg' if audioExt == 'mp3' else 'wav'}"))
+                    textResponse = response.text
+                    audioResponse = ''
+                totalCost = await calculateUsageCost(model, response)
+                await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt or '', textResponse,  channelType, fileAttachment)
+                async with ConfigLock:
+                    SamsonConfig[userID]["Current LLM Usage"] += totalCost
+                    SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
+                    async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
+                        await file.write(json.dumps(SamsonConfig, indent=4))
+                return textResponse, audioResponse
+            except Exception as e:
+                await LogLLMResponses(ctx, model, None, 0, textPrompt or '', str(e),  channelType, fileAttachment)
+                return str(e), ""
+    finally:
+        if USER_LLM_REQUEST_LOCK.get(f"{userID}OpenAI", None):
+            del USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"]
 
 @tasks.loop(time=datetime.time(hour=0, minute=0, tzinfo=ZoneInfo("America/New_York")))  # A task every new day
 async def update_user_command_limit_and_llm_usage():

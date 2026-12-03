@@ -4,6 +4,7 @@ from nudenet import NudeDetector
 from pypdf import PdfReader, PdfWriter
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
+from psd_tools import PSDImage
 import rawpy, pymupdf
 from google.genai import types, errors
 from fpdf import FPDF
@@ -275,7 +276,7 @@ def ImageToPNGAndPDFConversion(imagePath: str, imageFormat: str) -> tuple[list[s
     OutputPDFPath = f"{os.path.dirname(imagePath)}/{os.path.basename(imagePath).split('.')[0]}.pdf"
     PDFImages = []
 
-    if imageFormat not in [".raw", ".pdf"]:
+    if imageFormat not in [".raw", ".pdf", ".psd", ".psb"]:
         try:
             with Image.open(imagePath) as SourceImage:
                 TotalFrames = getattr(SourceImage, "n_frames", 1)
@@ -316,6 +317,21 @@ def ImageToPNGAndPDFConversion(imagePath: str, imageFormat: str) -> tuple[list[s
                 print(f"Successfully converted raw image to PDF")
         except Exception as error:
             print(f"Failed to convert raw image at '{imagePath}' to PNG images and PDF file.\nError:\n{error}")
+            return [], '', False, str(error)
+
+    elif imageFormat in [".psd", ".psb"]:
+        try:
+            PNGOutput = f"{os.path.dirname(imagePath)}/{os.path.basename(imagePath).split('.')[0]}.png"
+            image = PSDImage.open(imagePath)
+            image.composite().save(PNGOutput, format="PNG")
+            OutputPNGPaths.append(PNGOutput)
+            print(f"Successfully converted {imageFormat} image to PNG")
+            with Image.open(PNGOutput) as SourceImage:
+                SourceImage.convert("RGB")
+                SourceImage.save(OutputPDFPath, format="PDF")
+            print(f"Successfully converted {imageFormat} image to PDF")
+        except Exception as error:
+            print(f"Failed to convert image with psd-tools at '{imagePath}' to PNG images and PDF file.\nError:\n{error}")
             return [], '', False, str(error)
 
     else:

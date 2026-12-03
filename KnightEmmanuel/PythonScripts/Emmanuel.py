@@ -1,7 +1,7 @@
 import subprocess
 
 print("Checking Essential System Binaries")
-systembinaries = ["unar", "ffmpeg", "qemu-img", "7zz"]
+systembinaries = ["unar", "qemu-img", "7zz"]
 for systembinary in systembinaries:
     result = subprocess.run(["which", systembinary], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if f"{result.stderr}{result.stdout}":
@@ -13,7 +13,7 @@ for systembinary in systembinaries:
         raise ModuleNotFoundError(f"System binary {systembinary} NOT FOUND. Please install the system binary via brew or apt or compiled from source code for Knight Emmanuel to function")
 
 print("Checking Python Dependencies")
-dependencies = ["better-profanity", "discord-py", "python-dotenv", "filetype", "nudenet", "openai", "google-genai", "opencv-python", "pillow", "python-magic", "rarfile", "requests", "selenium-wire-2", "blinker", "webdriver-manager", "aiofiles", "aiocsv", "numpy", "pandas", "matplotlib", "fpdf", "pypdf", "beautifulsoup4"]
+dependencies = ["better-profanity", "discord-py", "python-dotenv", "filetype", "nudenet", "openai", "google-genai", "opencv-python", "pillow", "python-magic", "rarfile", "requests", "selenium-wire-2", "blinker", "webdriver-manager", "aiofiles", "aiocsv", "numpy", "pandas", "matplotlib", "fpdf", "pypdf", "beautifulsoup4", "pillow-heif", "rawpy", "pymupdf"]
 for dependency in dependencies:
     result = subprocess.run(["pip", "show", dependency], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if "not found" in f"{result.stderr} {result.stdout}":

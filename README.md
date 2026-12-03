@@ -99,7 +99,9 @@ This repository contains three independently deployable Discord bots, each desig
 | matplotlib | `>= 3.10.8` | [matplotlib.org](https://matplotlib.org) |
 | fpdf | `>= 1.7.2` | [GitHub](https://github.com/reingart/pyfpdf) |
 | pypdf | `>= 7.1.0` | [pypi.org](https://pypi.org/project/pypdf/) |
-| ffmpeg | `>= 7.1.1` | [ffmpeg.org](https://www.ffmpeg.org/download.html) |
+| pillow-heif | `>=1.9.0` | [pillow-heif](https://pillow-heif.readthedocs.io/en/latest/installation.html) |
+| rawpy | `>=0.28.0` | [pypi.org](https://pypi.org/project/rawpy/) |
+| pymypdf | `>=1.27.2.3` | [pypi.org](https://pypi.org/project/pymupdf/) |
 | **Discord API Key** | N/A | [Discord Developer Portal](https://docs.discord.com/developers/reference) |
 | **Klipy API Key** | N/A | [Klipy](https://klipy.com) |
 | **Giphy API Key** | N/A | [Giphy](https://developers.giphy.com) |

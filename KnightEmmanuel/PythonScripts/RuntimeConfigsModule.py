@@ -191,8 +191,9 @@ SANITIZE = re.compile(r'[^a-zA-Z0-9]')
 
 """Define all file extensions Emmanuel will scan"""
 
-SUPPORTED_PICTURE_FILE_FORMATS = (".jpg", ".png", ".jpeg", ".raw", ".pdf", ".bmp", ".webp", ".tiff", ".tif", ".ico", ".icns", ".avif",
-                                 ".odd", ".gif", ".heic")
+SUPPORTED_PICTURE_FILE_FORMATS = (".avif", ".bmp", ".gif", ".heic", ".HEIC", ".heif", ".icns", ".ico", ".jfif", ".jpe", ".jpeg", ".jpg",
+                                  ".j2k", ".jp2", ".jpf", ".pcx", ".png", ".ppm", ".tga", ".tif", ".tiff", ".webp", ".eps", ".ps", ".psd",
+                                  ".psb", ".odd", ".odg")
 
 SUPPORTED_VIDEO_FILE_FORMATS = (".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".flv", ".mpeg", ".mpg", ".ts", ".wmv", ".dv", ".mts",
                                 ".m2ts", ".vob", ".ogv")

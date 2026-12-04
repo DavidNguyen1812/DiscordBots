@@ -262,7 +262,7 @@ async def on_ready():
 
     async with ConfigLock:
         if not SamsonConfig.get(str(Samson.application_id), ""):
-            SamsonConfig[str(Samson.application_id)] = {"Current LLM Usage": 0}
+            SamsonConfig[str(Samson.application_id)] = {"Current LLM Usage": 0, "Current Google Search Tool Call": 0}
 
         NewUserAddedLogMessage = ''
         PreviousUserRemovedLogMessage = ''
@@ -570,6 +570,14 @@ async def LogLLMResponses(ctx, model: str, usage: Any, totalCost: float, userPro
         if model.startswith("gpt"):
             if model not in ["gpt-audio-1.5", "gpt-transcribe"]:
                 # https://developers.openai.com/api/reference/python/resources/responses
+                # https://developers.openai.com/api/docs/guides/tools-web-search?api-mode=responses&lang=python
+                # https://developers.openai.com/api/docs/pricing#built-in-tools
+                if getattr(usage, "tool_usage", None):
+                    toolUsage = usage.tool_usage
+                    if getattr(toolUsage, "web_search", None):
+                        logMessage += f"| **Total Web Search Queries** | `{toolUsage.web_search.num_requests:,}` |\n"
+                        totalCost += toolUsage.web_search.num_requests * 0.01
+                usage = usage.usage
                 logMessage += f"| **Total Input Tokens** | `{usage.input_tokens:,}` |\n"
                 if getattr(usage, "input_tokens_details", None):
                     inputTokensDetails = usage.input_tokens_details
@@ -599,6 +607,7 @@ async def LogLLMResponses(ctx, model: str, usage: Any, totalCost: float, userPro
                 else:
                     logMessage += f"| **Input Audio Duration** | `{usage.seconds:,} seconds` |\n"
         elif model.startswith("gemini"):
+
             # https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/Usage
             logMessage += f"| **Total Input Tokens** | `{usage.total_input_tokens:,}` |\n"
             inputTokensByModality = usage.input_tokens_by_modality
@@ -611,10 +620,11 @@ async def LogLLMResponses(ctx, model: str, usage: Any, totalCost: float, userPro
                 if cachedTokensByModality:
                     for modality in cachedTokensByModality:
                         logMessage += f"| **Total Cached {modality.modality} Tokens** | `{modality.tokens:,}` |\n"
+
             logMessage += f"| **Total Output Tokens** | `{usage.total_output_tokens:,}` |\n"
             outputTokensByModality = usage.output_tokens_by_modality
             if outputTokensByModality:
-                for modality in inputTokensByModality:
+                for modality in outputTokensByModality:
                     logMessage += f"| **Total Output {modality.modality} Tokens** | `{modality.tokens:,}` |\n"
             logMessage += f"| **Total Tokens** | `{usage.total_tokens:,}` |\n"
             if getattr(usage, "total_thought_tokens", None):
@@ -686,17 +696,49 @@ async def gpt_text_and_picture_inputs_only(ctx, userPrompt: str, model: str, rea
                     return f"YOUR PROMPT TOTAL TOKENS -> {totalInputToken} TOKENS EXCEEDING THE MODEL {model} TPM limit OF {LLM_MODEL_INFORMATION[model]["TPM"]} TOKENS!"
             else:
                 try:
-                    response = await OPENAI_LLM.responses.create(model=model, previous_response_id=lastResponseID, instructions=instructions, input=promptInput,reasoning={"effort": reasoning}, store=True) # Tell OpenAI to store the conversation in their server
-                    reply = response.output_text or f'Empty {model} response!'
+                    response = await OPENAI_LLM.responses.create(model=model, previous_response_id=lastResponseID, instructions=instructions, input=promptInput,reasoning={"effort": reasoning, "summary": "auto"}, tools=[{"type": "web_search"}], store=True) # Tell OpenAI to store the conversation in their server
                     totalCost = await calculateUsageCost(model, response)
-                    await LogLLMResponses(ctx, model, response.usage, totalCost, userPrompt, response.output_text, channelType, fileAttachment)
                     async with ConfigLock:
                         SamsonConfig[userID]["Latest OpenAI Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
                         SamsonConfig[userID]["Current LLM Usage"] += totalCost
                         SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
                         async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                             await file.write(json.dumps(SamsonConfig, indent=4))
-                    return reply
+
+                    finalResponseToSend = response.output_text or f"{model} returns an empty response!"
+                    reasoningSummaryLog = f"### Internal Thinking Summary\n\n---\n\n"
+                    responseToUserLog = f"### Final Response To User\n\n---\n\n"
+
+                    for item in response.output:
+                        if item.type == "reasoning" and item.summary:
+                            for summary_part in item.summary:
+                                reasoningSummaryLog += f"{summary_part.text}"
+                            reasoningSummaryLog += f"{'\n\n' if reasoningSummaryLog[-2:] != '\n\n' else ''}---\n\n"
+
+                        if item.type == 'web_search_call':
+                            if getattr(item, 'action', None):
+                                if getattr(item.action, 'type', None):
+                                    if item.action.type == 'search':
+                                        if getattr(item.action, 'query', None):
+                                            reasoningSummaryLog += f"- **Web Search Queries:** `{item.action.query}`\n\n---\n\n"
+                                    if item.action.type == 'open_page':
+                                        if getattr(item.action, 'url', None):
+                                            reasoningSummaryLog += f"- **Opening Web Page:** `{item.action.url}`\n\n---\n\n"
+
+                        sourceReference = 1
+                        if item.type == "message":
+                            for content_block in item.content:
+                                if content_block.type == "output_text":
+                                    responseToUserLog +=  content_block.text
+                                    if content_block.annotations:
+                                        responseToUserLog += "\n\n### Citations"
+                                        for annotation in content_block.annotations:
+                                            if annotation.type == "url_citation":
+                                                responseToUserLog += f"\n\n[{sourceReference}]  [{annotation.title}]({annotation.url})"
+                                                sourceReference += 1
+                    await LogLLMResponses(ctx, model, response, totalCost, userPrompt, reasoningSummaryLog + responseToUserLog, channelType, fileAttachment)
+                    return finalResponseToSend
+
                 except Exception as e:
                     await LogLLMResponses(ctx, model, None, 0, userPrompt, str(e), channelType, fileAttachment)
                     return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
@@ -755,24 +797,61 @@ async def gemini_text_and_picture_and_audio_only(ctx, userInput: dict, model: st
                         requestQuery = [{"type": ftype, "data": b64Data, "mime_type": fileExt}, {"type": "text", "text": textPrompt}]
                     else:
                         requestQuery = [{"type": "text", "text": textPrompt}]
-                    response = await GEMINI_LLM.aio.interactions.create(model=model, input=requestQuery, system_instruction=instructions, generation_config={"thinking_level": thinking}, previous_interaction_id=lastResponseID, store=True)
+                    response = await GEMINI_LLM.aio.interactions.create(model=model, input=requestQuery, system_instruction=instructions, generation_config={"thinking_level": thinking, "thinking_summaries": "auto"}, previous_interaction_id=lastResponseID, tools=[{"type": "google_search"}], store=True)
                     async with ConfigLock:
                         SamsonConfig[userID]["Latest Gemini Conversation ID"][SamsonConfig[userID]["Samson Roleplay"]] = response.id
-                    finalResponse = response.output_text or f'Empty {model} response!'
                 elif model == "gemini-3.5-transcribe":
                     response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": ftype, "data": b64Data, "mime_type": fileExt}])
-                    finalResponse = response.output_text or 'gemini-3.5-transcribe generate empty transcription'
+
                 else:
                     response = await GEMINI_LLM.aio.interactions.create(model=model, input=[{"type": "user_input", "content": [{"type": "text", "text": textPrompt, "annotations": [{"type": "speech_metadata", "style": instructions}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": "Algenib"}]})
-                    finalResponse = response.output_audio.data or 'No audio data was generated!'
+
                 totalCost = await calculateUsageCost(model, response)
-                await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt, finalResponse,  channelType, fileAttachment)
+                finalResponseToSend = ''
+                logResponse = ''
+                if model == "gemini-3.8-flash-tts":
+                    finalResponseToSend = response.output_audio.data or 'No audio data was generated!'
+                    logResponse = "Model provided a base64 encoded audio data!"
+                else:
+                    for step in response.steps:
+                        if step.type == "thought":
+                            logResponse += f"### Internal Thinking Summary\n\n---\n\n"
+                            if step.summary:
+                                for content_block in step.summary:
+                                    if content_block.type == "text":
+                                        logResponse += f"{content_block.text}"
+                            logResponse += f"{'\n\n' if logResponse[-2:] != '\n\n' else ''}---\n\n"
+
+                        if step.type == 'google_search_call':
+                            async with ConfigLock:
+                                SamsonConfig[str(Samson.application_id)]["Current Google Search Tool Call"] += len(step.arguments.queries)
+                                # https://aistudio.google.com/docs/google-search
+                                if SamsonConfig[str(Samson.application_id)]["Current Google Search Tool Call"] > 5000:
+                                    totalCost += round(0.014 * len(step.arguments.queries), 5)
+                            logResponse += (f"### Google Search Queries\n\n---\n\n"
+                                            f"`{step.arguments.queries}`\n\n---\n\n")
+
+                        sourceReference = 1
+                        if step.type == "model_output":
+                            logResponse += f"### Final Response To User\n\n---\n\n"
+                            for content_block in step.content:
+                                if content_block.type == "text":
+                                    finalResponseToSend +=  content_block.text
+                                    if content_block.annotations:
+                                        finalResponseToSend += "\n\n### Citations"
+                                        for annotation in content_block.annotations:
+                                            if annotation.type == "url_citation":
+                                                finalResponseToSend += f"\n\n[{sourceReference}]  [{annotation.title}]({annotation.url})"
+                                                sourceReference += 1
+                        logResponse += finalResponseToSend
+
+                await LogLLMResponses(ctx, model, response.usage, totalCost, textPrompt, logResponse,  channelType, fileAttachment)
                 async with ConfigLock:
                     SamsonConfig[userID]["Current LLM Usage"] += totalCost
                     SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] += totalCost
                     async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                         await file.write(json.dumps(SamsonConfig, indent=4))
-                return finalResponse
+                return finalResponseToSend
             except Exception as e:
                 await LogLLMResponses(ctx, model, None, 0, textPrompt, str(e),  channelType, fileAttachment)
                 return f"THERE WAS AN ERROR WHILE PROCESSING THIS COMMAND! PLEASE TRY THE COMMAND AGAIN!"
@@ -814,7 +893,7 @@ async def gpt_text_and_audio_only(ctx: Any, userInput: dict, instructions: str, 
                     else:
                         userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}]}
                     response = await OPENAI_LLM.chat.completions.create(model=model, modalities=["text", "audio"], audio={"voice": "onyx", "format": "wav"}, messages=[{"role": "system", "content": instructions}, userRequest], store=True)
-                    textResponse = response.choices[0].message.content or ''
+                    textResponse = "A Base64 Audio Response with the following transcription: " + f"{response.choices[0].message.content or 'EMPTY TRANSCRIPTION' or response.choices[0].message.audio.transcript}"
                     audioResponse = response.choices[0].message.audio.data or ''
                 else:
                     b64AudioData, audioExt = audioInputData
@@ -1020,6 +1099,7 @@ async def update_user_command_limit_and_llm_usage():
     # Checking new month
     if currentTime[1] != previousMonth:
         print(f"New Month Change: {previousMonth} -> {currentTime[1]}")
+
         logMessage = (f"# {time.ctime(time.time())}\n\n---\n\n"
                       f"## Resetting Samson Monthly LLM usage\n")
         try:
@@ -1027,6 +1107,7 @@ async def update_user_command_limit_and_llm_usage():
             async with ConfigLock:
                 logMessage += f"**Samson Previous Monthly LLM Usage `${SamsonConfig[str(Samson.application_id)]["Current LLM Usage"]}` -> $0\n\n---\n\n"
                 SamsonConfig[str(Samson.application_id)]["Current LLM Usage"] = 0
+                SamsonConfig[str(Samson.application_id)]["Current Google Search Tool Call"] = 0
                 async with aiofiles.open(CONFIG_FILE_PATH, "w") as file:
                     await file.write(json.dumps(SamsonConfig, indent=4))
             print("Successfully resetting Samson Monthly LLM usage!")

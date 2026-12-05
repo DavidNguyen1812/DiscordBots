@@ -1,0 +1,1 @@
+This is the folder that Knight Samson save all the generated audio from the LLM request!

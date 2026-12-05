@@ -40,6 +40,7 @@ LLM_RESPONSE_LOG = str(f"{ROOT_DIR}/Files/Logs/LLMResponses.md")
 SCHEDULED_TASK_LOG = str(f"{ROOT_DIR}/Files/Logs/ScheduledTasks.md")
 CONFIG_FILE_PATH = str(f"{ROOT_DIR}/Files/Configuration/SamsonConfiguration.json")
 LLM_USAGE_LOG_DIR = str(f"{ROOT_DIR}/Files/LLM Usages/")
+GENERATED_AUDIO_PATH = str(f"{ROOT_DIR}/Files/Logs/GeneratedAudio/")
 
 """API Tokens"""
 DISCORD_API = os.environ.get("SAMSON_DISCORD_API")
@@ -810,8 +811,9 @@ async def gemini_text_and_picture_and_audio_only(ctx, userInput: dict, model: st
                 finalResponseToSend = ''
                 logResponse = ''
                 if model == "gemini-3.8-flash-tts":
-                    finalResponseToSend = response.output_audio.data or 'No audio data was generated!'
-                    logResponse = "Model provided a base64 encoded audio data!"
+                    AudiofileNameToSave = GENERATED_AUDIO_PATH + '_'.join(time.ctime(time.time()).replace(':','_').split()) + f"_{userID}.wav"
+                    finalResponseToSend = f"{response.output_audio.data}::{AudiofileNameToSave}" or 'No audio data was generated!'
+                    logResponse = f"Model provided an audio file saved at `{AudiofileNameToSave}`"
                 else:
                     for step in response.steps:
                         if step.type == "thought":
@@ -893,8 +895,10 @@ async def gpt_text_and_audio_only(ctx: Any, userInput: dict, instructions: str, 
                     else:
                         userRequest = {"role": "user", "content": [{"type": "text", "text": textPrompt}]}
                     response = await OPENAI_LLM.chat.completions.create(model=model, modalities=["text", "audio"], audio={"voice": "onyx", "format": "wav"}, messages=[{"role": "system", "content": instructions}, userRequest], store=True)
-                    textResponse = "A Base64 Audio Response with the following transcription: " + f"{response.choices[0].message.content or 'EMPTY TRANSCRIPTION' or response.choices[0].message.audio.transcript}"
-                    audioResponse = response.choices[0].message.audio.data or ''
+                    textResponse = "Audio transcription: " + f"{response.choices[0].message.content or 'EMPTY TRANSCRIPTION' or response.choices[0].message.audio.transcript}"
+                    AudiofileNameToSave = GENERATED_AUDIO_PATH + '_'.join(time.ctime(time.time()).replace(':','_').split()) + f"_{userID}.wav"
+                    textResponse += f"\nAudio is saved at `{AudiofileNameToSave}`"
+                    audioResponse = f"{response.choices[0].message.audio.data}::{AudiofileNameToSave}" or "No audio data was generated!"
                 else:
                     b64AudioData, audioExt = audioInputData
                     audioBytes = await asyncio.to_thread(base64.b64decode, b64AudioData)
@@ -915,6 +919,7 @@ async def gpt_text_and_audio_only(ctx: Any, userInput: dict, instructions: str, 
     finally:
         if USER_LLM_REQUEST_LOCK.get(f"{userID}OpenAI", None):
             del USER_LLM_REQUEST_LOCK[f"{userID}OpenAI"]
+
 
 @tasks.loop(time=datetime.time(hour=0, minute=0, tzinfo=ZoneInfo("America/New_York")))  # A task every new day
 async def update_user_command_limit_and_llm_usage():
@@ -1558,8 +1563,13 @@ async def openai_gpt_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases: Li
                     else:
                         model = "gpt-audio-1.5"
                     textReply, audioReply = await gpt_text_and_audio_only(ctx, userInput, instruction, use_cases, channelType, model)
-                    if audioReply:
-                        files = [discord.File(fp=BytesIO(base64.b64decode(audioReply)), filename="SamsonResponse.wav")]
+                    if audioReply != "No audio data was generated!":
+                        audioData, saveAudioPath = audioReply.split("::")
+                        textReply = textReply.replace(f"\nAudio is saved at `{saveAudioPath}`", '')
+                        audioData = BytesIO(base64.b64decode(audioData))
+                        async with aiofiles.open(saveAudioPath, mode="wb") as audioFile:
+                            await audioFile.write(audioData.getbuffer())
+                        files = [discord.File(fp=audioData, filename="SamsonResponse.wav")]
                     else:
                         files = []
                     if len(textReply) > 1500:
@@ -1643,9 +1653,13 @@ async def google_gemini_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases:
 
                     replyData = await gemini_text_and_picture_and_audio_only(ctx, userInput, model, SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, channelType)
                     if use_cases == "Text-to-audio Narration":
-                        try:
-                            await ctx.followup.send("", file=discord.File(fp=BytesIO(base64.b64decode(replyData)), filename="SamsonResponse.wav"))
-                        except Exception:
+                        if replyData != "No audio data was generated!":
+                            audioData, saveAudioPath = replyData.split("::")
+                            audioData = BytesIO(base64.b64decode(audioData))
+                            async with aiofiles.open(saveAudioPath, mode="wb") as audioFile:
+                                await audioFile.write(audioData.getbuffer())
+                            await ctx.followup.send("", file=discord.File(fp=audioData, filename="SamsonResponse.wav"))
+                        else:
                             await ctx.followup.send(replyData)
                     else:
                         if len(replyData) > 1500:

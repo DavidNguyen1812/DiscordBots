@@ -163,12 +163,6 @@ LLM_MODEL_INFORMATION = {
                             "Cost": {"Audio Duration": 0.0045},
                             "TPM": 2000000
                         },
-                        "gemini-4-argon":{
-                            "Maximum Input Tokens": 1048576,
-                            "Cost": {"Input Token": [2, 2], "Output Token": [10, 10], "Cached Read": [0.1, 0.1]},
-                            "Reasoning": ["low", "medium", "high"],
-                            "TPM": 2000000
-                        },
                         "gemini-4-hydrogen":{
                             "Maximum Input Tokens": 1048576,
                             "Cost": {"Input Token": [1.5, 1.5], "Output Token": [7.5, 7.5], "Cached Read": [0.075, 0.075]},
@@ -1299,7 +1293,7 @@ async def view_samson_config(ctx):
     gemini_model="Please select a Gemini multi-model model you prefer!",
     gemini_thinking_level="Please select the following Gemini thinking level!",
 )
-async def samson_llm_config(ctx, llm_provider: Literal["OpenAI", "Google Gemini"], openai_model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.2"], openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"], gemini_model: Literal["gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neo", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.6-flash"], gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]):
+async def samson_llm_config(ctx, llm_provider: Literal["OpenAI", "Google Gemini"], openai_model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.2"], openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"], gemini_model: Literal["gemini-4-hydrogen", "gemini-4-neo", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.6-flash"], gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]):
     await ctx.response.defer(ephemeral=True)
     if openai_reasoning_effort in LLM_MODEL_INFORMATION[openai_model]["Reasoning"]:
         if gemini_thinking_level in LLM_MODEL_INFORMATION[gemini_model]["Reasoning"]:
@@ -1627,7 +1621,7 @@ async def google_gemini_audio(ctx, keep_secret: Literal["Yes", "No"], use_cases:
                             await ctx.followup.send("Please provide a prompt input!")
                             await DiscordApplicationCommandLog(ctx, "/google_gemini_audio", f"Denied/User provided empty prompt!")
                             return
-                    model = "gemini-4-argon" if use_cases == "Audio Summarization" else "gemini-3.8-flash-tts" if use_cases == "Text-to-audio Narration" else "gemini-3.5-transcribe"
+                    model = SamsonConfig[str(ctx.user.id)]["Gemini Model"] if use_cases == "Audio Summarization" else "gemini-3.8-flash-tts" if use_cases == "Text-to-audio Narration" else "gemini-3.5-transcribe"
                     userInput = {}
                     if file_attachment:
                         fileContent = await file_attachment.read()

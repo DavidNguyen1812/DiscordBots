@@ -169,7 +169,7 @@ LLM_MODEL_INFORMATION = {
                             "Reasoning": ["low", "medium", "high", "xhigh"],
                             "TPM": 2000000
                         },
-                        "gemini-4-neo":{
+                        "gemini-4-neon":{
                             "Maximum Input Tokens": 1048576,
                             "Cost": {"Input Token": [3, 3], "Output Token": [15, 15], "Cached Read": [0.15, 0.15]},
                             "Reasoning": ["low", "medium", "high", "xhigh"],
@@ -1293,7 +1293,7 @@ async def view_samson_config(ctx):
     gemini_model="Please select a Gemini multi-model model you prefer!",
     gemini_thinking_level="Please select the following Gemini thinking level!",
 )
-async def samson_llm_config(ctx, llm_provider: Literal["OpenAI", "Google Gemini"], openai_model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.2"], openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"], gemini_model: Literal["gemini-4-hydrogen", "gemini-4-neo", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.6-flash"], gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]):
+async def samson_llm_config(ctx, llm_provider: Literal["OpenAI", "Google Gemini"], openai_model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.2"], openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"], gemini_model: Literal["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.6-flash"], gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]):
     await ctx.response.defer(ephemeral=True)
     if openai_reasoning_effort in LLM_MODEL_INFORMATION[openai_model]["Reasoning"]:
         if gemini_thinking_level in LLM_MODEL_INFORMATION[gemini_model]["Reasoning"]:

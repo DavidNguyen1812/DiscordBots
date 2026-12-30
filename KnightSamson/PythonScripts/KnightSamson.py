@@ -1464,13 +1464,13 @@ async def google_gemini_chat(ctx, message: str,keep_secret: Literal["Yes", "No"]
                                 await ctx.followup.send("Your image file size exceed 100 MB! Gemini API can only accepted image file below 100 MB for every request!")
                                 await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", "Denied/User uploaded image file size exceed 100 MB!")
                                 return
-                            userInput = {"IMAGE": [base64Content, f"image/{fileExt.replace('.', '')}", "image"], "Text": message}
+                            userInput = {"Image": [base64Content, f"image/{fileExt.replace('.', '')}", "image"], "Text": message}
                         else:
                             if len(fileContent) > 50000000:
                                 await ctx.followup.send("Your PDF file size exceed 50 MB! Gemini API can only accepted PDF file below 50 MB for every request!")
                                 await DiscordApplicationCommandLog(ctx, "/google_gemini_chat", "Denied/User uploaded PDF file size exceed 50 MB!")
                                 return
-                            userInput = {"IMAGE": [base64Content, f"application/pdf", "document"], "Text": message}
+                            userInput = {"Image": [base64Content, f"application/pdf", "document"], "Text": message}
                     else:
                         userInput = {"Text": message}
                     reply = await gemini_text_and_picture_and_audio_only(ctx, userInput, SamsonConfig[str(ctx.user.id)]["Gemini Model"], SamsonConfig[str(ctx.user.id)]["Gemini Reasoning Effort"], instruction, "Public Discord Server")
